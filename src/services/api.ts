@@ -1,4 +1,4 @@
-import { FragranceProduct, OrderQuoteResponse } from '../types';
+import { FragranceProduct, OrderPaymentType, OrderQuoteResponse } from '../types';
 
 export const API_BASE_URL = '/api';
 
@@ -102,7 +102,7 @@ export async function fetchStoreSettings() {
 }
 
 export async function fetchOrderQuote(payload: {
-  order_type?: 'standard' | 'booking';
+  order_type?: OrderPaymentType;
   city_zone: 'inside_dhaka' | 'outside_dhaka';
   coupon_code?: string;
   items: Array<{
@@ -143,7 +143,7 @@ export async function fetchOrderByNumber(orderNumber: string) {
 }
 
 export async function submitOrder(orderPayload: {
-  order_type?: 'standard' | 'booking';
+  order_type?: OrderPaymentType;
   advance_percentage?: number;
   advance_amount?: number;
   total_amount?: number;

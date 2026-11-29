@@ -157,6 +157,41 @@ class Database {
                     // Ignore migration errors
                 }
 
+                // Auto-create Steadfast Courier Shipments table if missing
+                try {
+                    $isSqlite = ($dbConfig['driver'] === 'sqlite');
+                    $autoInc = $isSqlite ? "INTEGER PRIMARY KEY AUTOINCREMENT" : "INT AUTO_INCREMENT PRIMARY KEY";
+                    self::$instance->exec("CREATE TABLE IF NOT EXISTS steadfast_shipments (
+                        id {$autoInc},
+                        order_id INT NOT NULL,
+                        order_number VARCHAR(50) NOT NULL,
+                        invoice VARCHAR(100) NOT NULL UNIQUE,
+                        consignment_id VARCHAR(100) NULL,
+                        tracking_code VARCHAR(100) NULL,
+                        courier_status VARCHAR(64) NOT NULL DEFAULT 'pending',
+                        submission_status VARCHAR(32) NOT NULL DEFAULT 'pending',
+                        recipient_name VARCHAR(150) NOT NULL,
+                        recipient_phone VARCHAR(50) NOT NULL,
+                        recipient_address TEXT NOT NULL,
+                        cod_amount DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+                        note TEXT NULL,
+                        attempt_count INT NOT NULL DEFAULT 1,
+                        api_response TEXT NULL,
+                        error_message TEXT NULL,
+                        submitted_by VARCHAR(100) NULL,
+                        submitted_at DATETIME NULL,
+                        last_tracked_at DATETIME NULL,
+                        created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                        updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+                    )");
+                    self::$instance->exec("CREATE INDEX IF NOT EXISTS idx_sf_order_id ON steadfast_shipments(order_id)");
+                    self::$instance->exec("CREATE INDEX IF NOT EXISTS idx_sf_consignment_id ON steadfast_shipments(consignment_id)");
+                    self::$instance->exec("CREATE INDEX IF NOT EXISTS idx_sf_tracking_code ON steadfast_shipments(tracking_code)");
+                    self::$instance->exec("CREATE INDEX IF NOT EXISTS idx_sf_sub_status ON steadfast_shipments(submission_status)");
+                } catch (\Exception $e) {
+                    // Ignore migration errors
+                }
+
             } catch (PDOException $e) {
                 // Return safe error message without leaking DB credentials
                 $msg = ($config['env'] === 'development') ? "Database connection error: " . $e->getMessage() : "Database connection failure";

@@ -121,6 +121,16 @@ export function computeBookingAdvanceSplit(
   return { total, advancePercentage: pct, advanceAmount, remainingCodAmount };
 }
 
+export function computeFullPaymentSplit(totalOrderAmount: number) {
+  const total = Math.max(0, Math.round(totalOrderAmount * 100) / 100);
+  return {
+    total,
+    advancePercentage: 100,
+    advanceAmount: total,
+    remainingCodAmount: 0,
+  };
+}
+
 export function generateIdempotencyKey(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
     return crypto.randomUUID();

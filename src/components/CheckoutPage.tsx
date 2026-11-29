@@ -14,6 +14,7 @@ import {
 import {
   CartItem,
   CompletedOrderData,
+  OrderPaymentType,
   OrderQuoteResponse,
 } from '../types';
 import {
@@ -30,6 +31,7 @@ import {
   BOOKING_ADVANCE_PERCENTAGE,
   computeAdvanceSplit,
   computeBookingAdvanceSplit,
+  computeFullPaymentSplit,
   generateIdempotencyKey,
   isProductBookable,
   isValidBangladeshMobile,
@@ -38,6 +40,11 @@ import {
   AdvancePaymentModal,
   AdvancePaymentSubmissionPayload,
 } from './AdvancePaymentModal';
+import {
+  PixelLineItem,
+  trackAddPaymentInfo,
+  trackInitiateCheckout,
+} from '../utils/metaPixel';
 
 interface CheckoutPageProps {
   items: CartItem[];
@@ -90,9 +97,9 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [checkingQuote, setCheckingQuote] = useState(false);
 
-  // Pre-Order booking vs standard COD-with-delivery-advance mode
+  // Payment options: COD (standard only), 30% Advance (pre-order only), 100% Full Payment (all products)
   const hasBookableItems = items.some((it) => isProductBookable(it.product));
-  const [paymentMode, setPaymentMode] = useState<'standard' | 'booking'>(() =>
+  const [paymentMode, setPaymentMode] = useState<OrderPaymentType>(() =>
     hasBookableItems ? 'booking' : 'standard'
   );
 
@@ -102,9 +109,14 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
   const [paymentSubmitError, setPaymentSubmitError] = useState<string | null>(null);
   const submittingLockRef = useRef(false);
   const idempotencyKeyRef = useRef<string>(generateIdempotencyKey());
+  const hasTrackedCheckoutRef = useRef(false);
 
   useEffect(() => {
-    setPaymentMode(hasBookableItems ? 'booking' : 'standard');
+    setPaymentMode((prev) => {
+      if (hasBookableItems && prev === 'standard') return 'booking';
+      if (!hasBookableItems && prev === 'booking') return 'standard';
+      return prev;
+    });
   }, [hasBookableItems]);
 
   useEffect(() => {
@@ -137,6 +149,17 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
     }).then((res) => {
       if (!active || !res) return;
       setQuote(res);
+      if (!hasTrackedCheckoutRef.current && Array.isArray(res.items) && res.items.length > 0) {
+        hasTrackedCheckoutRef.current = true;
+        trackInitiateCheckout(
+          res.items.map((qi) => ({
+            product_id: qi.product_id,
+            product_name: qi.product_name,
+            quantity: qi.quantity,
+          })),
+          Number(res.total_amount)
+        );
+      }
       if (appliedCoupon && res.coupon_error) {
         setCouponFeedback({ type: 'error', message: res.coupon_error });
       } else if (appliedCoupon && res.coupon_applied) {
@@ -176,11 +199,18 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
   const discount = quote ? quote.discount : 0;
   const totalPayable = Math.max(0, subtotal - discount) + deliveryFee;
   const bookingSplit = computeBookingAdvanceSplit(totalPayable, BOOKING_ADVANCE_PERCENTAGE);
+  const fullPaymentSplit = computeFullPaymentSplit(totalPayable);
   const deliveryAdvanceSplit = computeAdvanceSplit(totalPayable, deliveryFee);
   const advanceAmount =
-    paymentMode === 'booking' ? bookingSplit.advanceAmount : deliveryAdvanceSplit.advanceAmount;
+    paymentMode === 'full_payment'
+      ? fullPaymentSplit.advanceAmount
+      : paymentMode === 'booking'
+      ? bookingSplit.advanceAmount
+      : deliveryAdvanceSplit.advanceAmount;
   const remainingCodAmount =
-    paymentMode === 'booking'
+    paymentMode === 'full_payment'
+      ? fullPaymentSplit.remainingCodAmount
+      : paymentMode === 'booking'
       ? bookingSplit.remainingCodAmount
       : deliveryAdvanceSplit.remainingCodAmount;
   const totalUnits = items.reduce((sum, it) => sum + it.quantity, 0);
@@ -261,9 +291,10 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
   };
 
   // Step 1 submit -> validate details, check live stock, and either open Advance Payment modal or submit COD when advance is 0
-  const triggerPaymentFlow = async () => {
+  const triggerPaymentFlow = async (modeOverride?: OrderPaymentType) => {
     if (checkingQuote || paymentSubmitting || submittingLockRef.current) return;
 
+    const activeMode = modeOverride ?? paymentMode;
     setSubmitError(null);
     setPaymentSubmitError(null);
     const errors = validateForm();
@@ -291,7 +322,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
       }));
 
       const latestQuote = await fetchOrderQuote({
-        order_type: paymentMode,
+        order_type: activeMode,
         city_zone: cityZone,
         coupon_code: appliedCoupon || undefined,
         items: cartPayloadItems,
@@ -308,11 +339,18 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
         }
       }
 
+      const fallbackAdvance =
+        activeMode === 'full_payment'
+          ? fullPaymentSplit.advanceAmount
+          : activeMode === 'booking'
+          ? bookingSplit.advanceAmount
+          : deliveryAdvanceSplit.advanceAmount;
+
       const effectiveAdvance = latestQuote
         ? Math.max(0, Number(latestQuote.advance_amount ?? latestQuote.delivery_fee ?? 0))
-        : advanceAmount;
+        : fallbackAdvance;
 
-      if (paymentMode === 'booking' || effectiveAdvance > 0) {
+      if (activeMode === 'booking' || activeMode === 'full_payment' || effectiveAdvance > 0) {
         setIsPaymentModalOpen(true);
         return;
       }
@@ -324,6 +362,23 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
         const formattedAddress = deliveryInstructions.trim()
           ? `${streetAddress.trim()} (Note: ${deliveryInstructions.trim()})`
           : streetAddress.trim();
+
+        const pixelItems: PixelLineItem[] =
+          latestQuote && Array.isArray(latestQuote.items) && latestQuote.items.length > 0
+            ? latestQuote.items.map((qi) => ({
+                product_id: qi.product_id,
+                product_name: qi.product_name,
+                quantity: qi.quantity,
+              }))
+            : items.map((it) => ({
+                product_id: it.product.id,
+                product_name: it.product.name,
+                quantity: it.quantity,
+              }));
+        const codAuthoritativeTotal = latestQuote
+          ? Number(latestQuote.total_amount)
+          : totalPayable;
+        trackAddPaymentInfo(pixelItems, codAuthoritativeTotal, idempotencyKeyRef.current);
 
         const result = await submitOrder({
           order_type: 'standard',
@@ -358,7 +413,14 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
         submittingLockRef.current = false;
       }
     } catch {
-      if (paymentMode === 'booking' || advanceAmount > 0) {
+      const catchFallbackAdvance =
+        activeMode === 'full_payment'
+          ? fullPaymentSplit.advanceAmount
+          : activeMode === 'booking'
+          ? bookingSplit.advanceAmount
+          : deliveryAdvanceSplit.advanceAmount;
+
+      if (activeMode === 'booking' || activeMode === 'full_payment' || catchFallbackAdvance > 0) {
         // Allow opening payment step even if quote endpoint is temporarily slow; final server submit validates all totals
         setIsPaymentModalOpen(true);
       } else {
@@ -412,6 +474,20 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
         ? Number(latestQuote.advance_amount)
         : advanceAmount;
 
+      const pixelItems: PixelLineItem[] =
+        latestQuote && Array.isArray(latestQuote.items) && latestQuote.items.length > 0
+          ? latestQuote.items.map((qi) => ({
+              product_id: qi.product_id,
+              product_name: qi.product_name,
+              quantity: qi.quantity,
+            }))
+          : items.map((it) => ({
+              product_id: it.product.id,
+              product_name: it.product.name,
+              quantity: it.quantity,
+            }));
+      trackAddPaymentInfo(pixelItems, authoritativeTotal, idempotencyKeyRef.current);
+
       const formattedAddress = deliveryInstructions.trim()
         ? `${streetAddress.trim()} (Note: ${deliveryInstructions.trim()})`
         : streetAddress.trim();
@@ -421,6 +497,12 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
         ...(paymentMode === 'booking'
           ? {
               advance_percentage: BOOKING_ADVANCE_PERCENTAGE,
+              advance_amount: authoritativeAdvance,
+              total_amount: authoritativeTotal,
+            }
+          : paymentMode === 'full_payment'
+          ? {
+              advance_percentage: 100,
               advance_amount: authoritativeAdvance,
               total_amount: authoritativeTotal,
             }
@@ -808,14 +890,16 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
               </div>
             </section>
 
-            {/* Section 03 – Payment Options (COD with Delivery Advance OR 30% Advance for Pre-Order) */}
+            {/* Section 03 – Payment Options */}
             <section className="bg-white border border-zinc-300 p-6 sm:p-7 space-y-4">
               <div className="border-b border-zinc-200 pb-3 flex items-baseline justify-between gap-2">
                 <h2 className="font-display font-bold text-2xl uppercase text-[#08090B]">
                   03. Payment Options
                 </h2>
                 <span className="font-mono text-[10px] uppercase tracking-wider text-[#E10600] font-semibold">
-                  {paymentMode === 'booking'
+                  {paymentMode === 'full_payment'
+                    ? '100% Full Payment'
+                    : paymentMode === 'booking'
                     ? `${BOOKING_ADVANCE_PERCENTAGE}% Pre-Order Advance`
                     : advanceAmount > 0
                     ? 'Step 2 Next'
@@ -824,7 +908,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
               </div>
 
               <div className="space-y-3" role="radiogroup" aria-label="Payment Method Selection">
-                {/* Option 1: COD with Advance Delivery Charge (Active for standard products) */}
+                {/* Option 1: COD with Advance Delivery Charge (Standard products only, NOT Pre-Order) */}
                 <button
                   type="button"
                   role="radio"
@@ -860,26 +944,26 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
                           : `Cash on Delivery (${currencySymbol}0 Advance Required)`}
                       </span>
                       <span className="font-mono text-[10px] uppercase tracking-wider px-2 py-0.5 border border-zinc-300 bg-white text-zinc-600">
-                        {hasBookableItems ? 'Standard Products Only' : 'COD + Delivery Advance'}
+                        {hasBookableItems ? 'Not Available for Pre-Orders' : 'COD + Delivery Advance'}
                       </span>
                     </div>
 
                     {hasBookableItems ? (
                       <p className="text-xs text-zinc-500 leading-relaxed">
-                        Disabled because your bag includes a Pre-Order product requiring a {BOOKING_ADVANCE_PERCENTAGE}% advance payment.
+                        Disabled because your bag includes a Pre-Order product. Please choose {BOOKING_ADVANCE_PERCENTAGE}% Advance or 100% Full Payment below.
                       </p>
                     ) : deliveryAdvanceSplit.advanceAmount > 0 ? (
                       <p className="text-xs text-zinc-600 leading-relaxed">
-                        Based on your selected location ({selectedLocationLabel}), the delivery charge of{' '}
+                        Pay{' '}
                         <strong className="font-mono text-[#08090B] tabular-nums">
                           {currencySymbol}
                           {deliveryAdvanceSplit.advanceAmount.toLocaleString()}
                         </strong>{' '}
-                        is paid in advance via bKash, Nagad, or City Bank transfer, and the remaining{' '}
+                        delivery charge in advance ({selectedLocationLabel}) via bKash, Nagad, or City Bank transfer, and pay the remaining{' '}
                         <strong className="font-mono text-[#08090B] tabular-nums">
                           {currencySymbol} {deliveryAdvanceSplit.remainingCodAmount.toLocaleString()}
                         </strong>{' '}
-                        is paid upon delivery.
+                        upon delivery.
                       </p>
                     ) : (
                       <p className="text-xs text-zinc-600 leading-relaxed">
@@ -965,7 +1049,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
                               onClick={(e) => {
                                 e.stopPropagation();
                                 setPaymentMode('booking');
-                                triggerPaymentFlow();
+                                triggerPaymentFlow('booking');
                               }}
                               disabled={checkingQuote || paymentSubmitting}
                               className="btn-f1 inline-flex items-center justify-center bg-[#E10600] hover:bg-[#ff1e18] text-white px-5 py-2.5 font-display text-xs sm:text-sm font-bold uppercase tracking-[0.08em] transition-colors cursor-pointer disabled:opacity-60"
@@ -984,6 +1068,85 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
                         <p className="text-xs text-zinc-500 leading-relaxed">
                           This option is only clickable when your bag contains a product marked as Pre-Order / Available for Booking.
                         </p>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Option 3: 100% Full Payment (Available for ALL products) */}
+                <div
+                  role="radio"
+                  aria-checked={paymentMode === 'full_payment'}
+                  tabIndex={0}
+                  onClick={() => setPaymentMode('full_payment')}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      setPaymentMode('full_payment');
+                    }
+                  }}
+                  className={`w-full p-4 sm:p-5 border-2 text-left transition-colors cursor-pointer ${
+                    paymentMode === 'full_payment'
+                      ? 'border-[#08090B] bg-[#FAF9F6]'
+                      : 'border-zinc-200 bg-white hover:border-[#08090B]'
+                  }`}
+                >
+                  <div className="flex items-start gap-3.5">
+                    <span
+                      aria-hidden="true"
+                      className={`mt-0.5 w-5 h-5 border flex items-center justify-center shrink-0 transition-colors ${
+                        paymentMode === 'full_payment'
+                          ? 'border-[#08090B] bg-[#08090B] text-white'
+                          : 'border-zinc-400 bg-white'
+                      }`}
+                    >
+                      {paymentMode === 'full_payment' && <Check className="w-3.5 h-3.5" />}
+                    </span>
+
+                    <div className="flex-1 min-w-0 space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-sm font-bold text-[#08090B] flex items-center gap-1.5">
+                          <ShieldCheck className="w-4 h-4 text-emerald-700 shrink-0" />
+                          <span>100% Full Payment</span>
+                        </span>
+                        <span className="font-mono text-[10px] uppercase tracking-wider px-2 py-0.5 font-bold bg-[#08090B] text-white">
+                          All Products
+                        </span>
+                      </div>
+
+                      <p className="text-xs text-zinc-600 leading-relaxed">
+                        Pay the full order total of{' '}
+                        <strong className="font-mono text-[#08090B] tabular-nums">
+                          {currencySymbol} {fullPaymentSplit.advanceAmount.toLocaleString()} (100%)
+                        </strong>{' '}
+                        in advance via bKash, Nagad, or City Bank transfer with{' '}
+                        <strong className="font-mono text-emerald-700 tabular-nums">
+                          {currencySymbol}0
+                        </strong>{' '}
+                        due upon delivery.
+                      </p>
+
+                      {paymentMode === 'full_payment' && (
+                        <div className="pt-1">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setPaymentMode('full_payment');
+                              triggerPaymentFlow('full_payment');
+                            }}
+                            disabled={checkingQuote || paymentSubmitting}
+                            className="btn-f1 inline-flex items-center justify-center bg-[#08090B] hover:bg-[#1a1d24] text-white px-5 py-2.5 font-display text-xs sm:text-sm font-bold uppercase tracking-[0.08em] transition-colors cursor-pointer disabled:opacity-60"
+                          >
+                            <span className="btn-f1-inner">
+                              <span>
+                                Pay 100% Full Amount · {currencySymbol}
+                                {fullPaymentSplit.advanceAmount.toLocaleString()}
+                              </span>
+                              <ArrowRight className="w-3.5 h-3.5" />
+                            </span>
+                          </button>
+                        </div>
                       )}
                     </div>
                   </div>
@@ -1165,7 +1328,9 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
                 {advanceAmount > 0 && (
                   <div className="flex items-center justify-between text-[#E10600] font-semibold">
                     <span>
-                      {paymentMode === 'booking'
+                      {paymentMode === 'full_payment'
+                        ? 'Full Advance Payment (100%)'
+                        : paymentMode === 'booking'
                         ? `Booking Advance (${BOOKING_ADVANCE_PERCENTAGE}%)`
                         : `Delivery Advance (${selectedLocationLabel})`}
                     </span>
@@ -1177,7 +1342,9 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
 
                 <div className="flex items-baseline justify-between pt-3 border-t border-zinc-300">
                   <span className="font-mono text-xs font-bold uppercase tracking-wider text-[#08090B]">
-                    {paymentMode === 'booking'
+                    {paymentMode === 'full_payment'
+                      ? 'Due on Delivery'
+                      : paymentMode === 'booking'
                       ? 'Remaining Balance'
                       : advanceAmount > 0
                       ? 'Remaining COD on Delivery'
@@ -1200,6 +1367,14 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
                     <>
                       <Loader2 className="w-4 h-4 animate-spin" />
                       <span>{advanceAmount > 0 ? 'Preparing Payment...' : 'Placing Order...'}</span>
+                    </>
+                  ) : paymentMode === 'full_payment' ? (
+                    <>
+                      <span>
+                        Pay 100% Full Payment · {currencySymbol}
+                        {advanceAmount.toLocaleString()}
+                      </span>
+                      <ArrowRight className="w-4 h-4" />
                     </>
                   ) : paymentMode === 'booking' ? (
                     <>
@@ -1233,14 +1408,20 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
         </form>
       </div>
 
-      {/* Step 2: Advance Payment Verification Modal (Reused for both Delivery Advance & 30% Pre-Order Booking) */}
+      {/* Step 2: Advance Payment Verification Modal (Reused for Delivery Advance, 30% Pre-Order Booking, and 100% Full Payment) */}
       <AdvancePaymentModal
         isOpen={isPaymentModalOpen}
-        mode={paymentMode === 'booking' ? 'booking' : 'checkout'}
-        advancePercentage={BOOKING_ADVANCE_PERCENTAGE}
+        mode={
+          paymentMode === 'full_payment'
+            ? 'full_payment'
+            : paymentMode === 'booking'
+            ? 'booking'
+            : 'checkout'
+        }
+        advancePercentage={paymentMode === 'full_payment' ? 100 : BOOKING_ADVANCE_PERCENTAGE}
         hideCustomerFields={true}
         bookingContext={
-          paymentMode === 'booking' && items.length === 1
+          (paymentMode === 'booking' || paymentMode === 'full_payment') && items.length === 1
             ? {
                 productName: items[0].product.name,
                 brand: items[0].product.brand,

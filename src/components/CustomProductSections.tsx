@@ -1,7 +1,12 @@
 import React, { useState } from 'react';
 import { FragranceProduct, DecantSize } from '../types';
 import { ShoppingBag, Eye, ChevronDown, ArrowRight } from 'lucide-react';
-import { BOOKING_ADVANCE_PERCENTAGE, isProductBookable } from '../utils/advancePayment';
+import {
+  BOOKING_ADVANCE_PERCENTAGE,
+  computeBookingAdvanceSplit,
+  isProductBookable,
+} from '../utils/advancePayment';
+import { decodeDisplayText } from '../utils/checkout';
 
 interface CustomProductSectionsProps {
   homepageData?: any;
@@ -11,36 +16,39 @@ interface CustomProductSectionsProps {
   onNavigateToCollection?: (slug: string) => void;
 }
 
-const getScaleSpecLabel = (sizeStr: string): string => {
-  const s = sizeStr.toLowerCase();
-  if (s.includes('1:18')) return '~31cm Alloy';
-  if (s.includes('1:24')) return '~23cm Alloy';
-  if (s.includes('1:43')) return '~13cm Display';
-  if (s.includes('1:64')) return '~8cm Pocket';
-  if (s.includes('rc')) return '2.4GHz Radio';
-  return 'Collector Spec';
-};
-
 const CustomProductCard: React.FC<{
   product: FragranceProduct;
   onSelectProduct: (product: FragranceProduct) => void;
   onAddToCart: (product: FragranceProduct, size: string, price: number) => void;
 }> = ({ product, onSelectProduct, onAddToCart }) => {
-  const defaultSize = product.sizes?.[0] || { size: '1:43 Display', price: product.startingPrice };
+  const defaultSize = product.sizes?.[0] || { size: 'Standard', price: product.startingPrice };
   const [selectedSize, setSelectedSize] = useState<DecantSize>(defaultSize);
   const bookable = isProductBookable(product);
+  const hasMultipleVariants = (product.sizes?.length || 0) > 1;
+  const bookingSplit = bookable
+    ? computeBookingAdvanceSplit(selectedSize.price, BOOKING_ADVANCE_PERCENTAGE)
+    : null;
+
+  const displayName = decodeDisplayText(product.name);
+  const displayBrand = decodeDisplayText(product.brand);
+  const displayVariant = decodeDisplayText(selectedSize.size);
+  const displayCategory = decodeDisplayText(product.category);
+  const showDistinctVariantLine =
+    !hasMultipleVariants &&
+    Boolean(displayVariant) &&
+    displayVariant.toLowerCase() !== displayName.toLowerCase();
 
   return (
-    <div className="group bg-transparent border-0 sm:bg-white sm:border sm:border-zinc-200/90 sm:hover:border-[#08090B] flex flex-col justify-between transition-all duration-200 sm:hover:-translate-y-0.5 sm:hover:shadow-[0_14px_30px_-10px_rgba(8,9,11,0.12)] relative h-full">
-      <div>
+    <div className="group bg-white border border-zinc-200/90 hover:border-[#08090B] flex flex-col justify-between transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_14px_30px_-10px_rgba(8,9,11,0.12)] relative h-full">
+      <div className="flex-1 flex flex-col">
         {/* Image Stage */}
         <div
           onClick={() => onSelectProduct(product)}
-          className="aspect-square w-full flex items-center justify-center cursor-pointer overflow-hidden relative bg-transparent sm:bg-[#FAF9F6] border-0 sm:border-b sm:border-zinc-200/60"
+          className="aspect-square w-full flex items-center justify-center cursor-pointer overflow-hidden relative bg-[#FAF9F6] border-b border-zinc-200/70"
         >
           <img
             src={product.image}
-            alt={product.name}
+            alt={displayName}
             decoding="async"
             className="w-full h-full object-contain group-hover:scale-105 transition-transform duration-500"
             loading="lazy"
@@ -62,84 +70,104 @@ const CustomProductCard: React.FC<{
         </div>
 
         {/* Clean Unboxed Details */}
-        <div className="px-0 pt-2.5 pb-1.5 sm:p-4 sm:pb-2 space-y-1 sm:space-y-1.5 text-left">
-          <div className="flex items-center justify-between gap-2 text-[10px] font-mono text-zinc-500 uppercase tracking-[0.12em] sm:tracking-[0.14em]">
-            <span className="truncate">{product.brand}</span>
-            <span className="truncate text-zinc-400 shrink-0">
-              {product.concentration || 'Diecast Alloy'}
-            </span>
-          </div>
-
-          <h3
-            onClick={() => onSelectProduct(product)}
-            className="font-display text-base sm:text-xl font-bold uppercase tracking-wide text-[#08090B] hover:text-[#E10600] transition-colors cursor-pointer line-clamp-2 sm:line-clamp-1 leading-tight"
-          >
-            {product.name}
-          </h3>
-
-          <div className="flex items-baseline justify-between gap-2 tabular-nums">
-            <span className="font-mono text-sm font-bold text-[#08090B] shrink-0">
-              ৳ {selectedSize.price.toLocaleString()}
-            </span>
-            <span className="font-mono text-[10px] sm:text-[11px] text-zinc-500 truncate">{selectedSize.size}</span>
-          </div>
-
-          {/* Scale / Edition Selector */}
-          <div className="pt-1.5" onClick={(e) => e.stopPropagation()}>
-            <div className="relative">
-              <select
-                value={selectedSize.size}
-                onChange={(e) => {
-                  const matched = product.sizes.find((s) => s.size === e.target.value);
-                  if (matched) setSelectedSize(matched);
-                }}
-                aria-label={`Select scale for ${product.name}`}
-                className="w-full appearance-none bg-white/80 sm:bg-[#F4F2EE] hover:bg-zinc-200/70 border border-zinc-300/80 text-[#08090B] text-[11px] font-mono py-2 pl-2 sm:pl-2.5 pr-6 sm:pr-7 focus:outline-none focus:border-[#08090B] cursor-pointer transition-colors"
-              >
-                {product.sizes.map((sz, idx) => (
-                  <option key={sz.size || idx} value={sz.size}>
-                    {sz.size} ({getScaleSpecLabel(sz.size)}) — ৳{sz.price}
-                  </option>
-                ))}
-              </select>
-              <ChevronDown className="w-3.5 h-3.5 text-zinc-600 absolute right-2 sm:right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+        <div className="p-3 sm:p-4 pb-2 sm:pb-2.5 space-y-1.5 text-left flex-1 flex flex-col justify-between">
+          <div className="space-y-1">
+            <div className="flex items-center justify-between gap-2 text-[10px] font-mono text-zinc-500 uppercase tracking-[0.12em] sm:tracking-[0.14em]">
+              <span className="truncate">{displayBrand}</span>
+              <span className="truncate text-zinc-400 shrink-0 max-w-[48%]">
+                {decodeDisplayText(product.concentration) || displayCategory || 'Collector Edition'}
+              </span>
             </div>
+
+            <h3
+              onClick={() => onSelectProduct(product)}
+              className="font-display text-base sm:text-xl font-bold uppercase tracking-wide text-[#08090B] hover:text-[#E10600] transition-colors cursor-pointer line-clamp-2 leading-tight"
+            >
+              {displayName}
+            </h3>
           </div>
 
-          {product.notes && product.notes.length > 0 && (
-            <p className="text-[11px] text-zinc-500 line-clamp-1 pt-1">
-              {product.notes.join(' · ')}
+          {hasMultipleVariants ? (
+            <div
+              className="flex flex-wrap gap-1 pt-1"
+              onClick={(e) => e.stopPropagation()}
+            >
+              {product.sizes.slice(0, 4).map((sz, idx) => {
+                const isActive = sz.size === selectedSize.size;
+                return (
+                  <button
+                    key={sz.size || idx}
+                    type="button"
+                    onClick={() => setSelectedSize(sz)}
+                    className={`px-2 py-0.5 font-mono text-[10px] uppercase tracking-wider border transition-colors cursor-pointer max-w-full truncate ${
+                      isActive
+                        ? 'bg-[#08090B] text-white border-[#08090B] font-semibold'
+                        : 'bg-[#F4F2EE] text-[#08090B] border-zinc-300 hover:border-[#08090B]'
+                    }`}
+                  >
+                    {decodeDisplayText(sz.size)}
+                  </button>
+                );
+              })}
+              {product.sizes.length > 4 && (
+                <span className="font-mono text-[10px] text-zinc-400 self-center pl-0.5">
+                  +{product.sizes.length - 4}
+                </span>
+              )}
+            </div>
+          ) : product.notes && product.notes.length > 0 ? (
+            <p className="text-[11px] text-zinc-500 line-clamp-1 pt-0.5">
+              {product.notes.map((n) => decodeDisplayText(n)).join(' · ')}
+            </p>
+          ) : (
+            <p className="font-mono text-[10px] sm:text-[11px] text-zinc-500 truncate pt-0.5">
+              {showDistinctVariantLine ? displayVariant : displayCategory || 'Collector Edition'}
             </p>
           )}
         </div>
       </div>
 
-      {/* Action Bar */}
-      <div className="px-0 pt-2 pb-1 sm:p-4 sm:pt-3 sm:mt-2 border-0 sm:border-t sm:border-zinc-200/80 flex items-center gap-2 sm:gap-2.5">
-        <button
-          type="button"
-          onClick={() => onSelectProduct(product)}
-          className="btn-f1 flex-1 bg-white/85 sm:bg-[#F4F2EE] hover:bg-zinc-200 text-[#08090B] py-2 sm:py-2.5 font-display text-xs sm:text-sm font-bold tracking-[0.08em] uppercase transition-colors text-center cursor-pointer"
-        >
-          <span className="btn-f1-inner">Details</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => onAddToCart(product, selectedSize.size, selectedSize.price)}
-          className="btn-f1 bg-[#E10600] hover:bg-[#ff1e18] text-white px-3 sm:px-4 py-2 sm:py-2.5 transition-colors cursor-pointer shrink-0"
-          title={bookable ? `Add Pre-Order (${selectedSize.size}) to Bag` : `Add ${selectedSize.size} to Bag`}
-          aria-label={`Add ${selectedSize.size} ${product.name} to bag`}
-        >
-          <span className="btn-f1-inner flex items-center gap-1.5">
-            <ShoppingBag className="w-4 h-4" />
-            {bookable && (
-              <span className="font-display text-xs sm:text-sm font-bold tracking-[0.06em] uppercase">
-                Book
-              </span>
-            )}
+      {/* Price & Action Footer */}
+      <div className="px-3 pb-3 pt-2.5 sm:px-4 sm:pb-4 sm:pt-3 border-t border-zinc-200/70 space-y-2.5">
+        <div className="flex items-baseline justify-between gap-2 tabular-nums">
+          <span className="font-mono text-sm sm:text-base font-bold text-[#08090B] shrink-0">
+            ৳ {selectedSize.price.toLocaleString()}
           </span>
-        </button>
+          {bookable && bookingSplit ? (
+            <span className="font-mono text-[10px] font-semibold text-[#E10600] truncate">
+              {BOOKING_ADVANCE_PERCENTAGE}% Adv · ৳{bookingSplit.advanceAmount.toLocaleString()}
+            </span>
+          ) : (
+            <span className="font-mono text-[10px] text-zinc-500 uppercase tracking-wider truncate">
+              {hasMultipleVariants ? displayVariant : 'Ready to Ship'}
+            </span>
+          )}
+        </div>
+
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => onSelectProduct(product)}
+            className="btn-f1 flex-1 bg-[#F4F2EE] hover:bg-zinc-200 text-[#08090B] py-2 sm:py-2.5 font-display text-xs sm:text-sm font-bold tracking-[0.08em] uppercase transition-colors text-center cursor-pointer whitespace-nowrap"
+          >
+            <span className="btn-f1-inner">Details</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onAddToCart(product, selectedSize.size, selectedSize.price)}
+            className="btn-f1 bg-[#E10600] hover:bg-[#ff1e18] text-white px-3.5 sm:px-4 py-2 sm:py-2.5 transition-colors cursor-pointer shrink-0 whitespace-nowrap"
+            title={bookable ? `Add Pre-Order (${displayVariant}) to Bag` : `Add ${displayVariant} to Bag`}
+            aria-label={`Add ${displayVariant} ${displayName} to bag`}
+          >
+            <span className="btn-f1-inner flex items-center gap-1.5">
+              <ShoppingBag className="w-4 h-4" />
+              <span className="font-display text-xs sm:text-sm font-bold tracking-[0.06em] uppercase">
+                {bookable ? 'Book' : 'Add'}
+              </span>
+            </span>
+          </button>
+        </div>
       </div>
     </div>
   );

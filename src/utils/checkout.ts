@@ -75,3 +75,20 @@ export function formatPaymentLabel(
   }
   return `${advLabel} + Cash on Delivery`;
 }
+
+export function decodeDisplayText(value?: string | null): string {
+  if (!value) return '';
+  let text = String(value);
+  for (let i = 0; i < 3; i += 1) {
+    const next = text
+      .replace(/&amp;/gi, '&')
+      .replace(/&quot;/gi, '"')
+      .replace(/&#0*39;|&apos;/gi, "'")
+      .replace(/&lt;/gi, '<')
+      .replace(/&gt;/gi, '>');
+    if (next === text) break;
+    text = next;
+  }
+  return text.trim();
+}
+

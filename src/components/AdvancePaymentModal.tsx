@@ -46,7 +46,7 @@ export interface BookingModalContext {
 
 interface AdvancePaymentModalProps {
   isOpen: boolean;
-  mode?: 'checkout' | 'booking';
+  mode?: 'checkout' | 'booking' | 'full_payment';
   advancePercentage?: number;
   hideCustomerFields?: boolean;
   bookingContext?: BookingModalContext;
@@ -96,6 +96,8 @@ export const AdvancePaymentModal: React.FC<AdvancePaymentModalProps> = ({
   onSubmitBooking,
 }) => {
   const isBookingMode = mode === 'booking';
+  const isFullPaymentMode = mode === 'full_payment';
+  const showBreakdownSummary = isBookingMode || isFullPaymentMode;
   const showEmbeddedCustomerForm = isBookingMode && !hideCustomerFields;
 
   const [paymentMethod, setPaymentMethod] = useState<AdvancePaymentMethod>('bkash');
@@ -277,7 +279,9 @@ export const AdvancePaymentModal: React.FC<AdvancePaymentModalProps> = ({
 
           <div className="text-center min-w-0">
             <span className="font-mono text-[10px] tracking-[0.18em] uppercase text-[#E10600] font-semibold block">
-              {isBookingMode
+              {isFullPaymentMode
+                ? `100% Full Advance Payment${cityZoneLabel ? ` (${cityZoneLabel})` : ''}`
+                : isBookingMode
                 ? `Pre-Order Booking · ${advancePercentage}% Advance Required`
                 : `Step 2 of 2 · Delivery Charge Advance${cityZoneLabel ? ` (${cityZoneLabel})` : ''}`}
             </span>
@@ -285,7 +289,9 @@ export const AdvancePaymentModal: React.FC<AdvancePaymentModalProps> = ({
               id="advance-payment-heading"
               className="font-display font-bold text-lg sm:text-xl uppercase tracking-wide text-white leading-tight truncate"
             >
-              {isBookingMode
+              {isFullPaymentMode
+                ? `Pay ${currencySymbol}${advanceAmount.toLocaleString()} (100% Full Payment)`
+                : isBookingMode
                 ? `Pay ${currencySymbol}${advanceAmount.toLocaleString()} (${advancePercentage}% Advance)`
                 : `Pay ${currencySymbol}${advanceAmount.toLocaleString()} Advance to Confirm`}
             </h2>
@@ -309,7 +315,9 @@ export const AdvancePaymentModal: React.FC<AdvancePaymentModalProps> = ({
             <div className="bg-[#111317] text-white px-4 sm:px-5 py-4 flex items-center justify-between gap-4 border-b-2 border-[#E10600]">
               <div>
                 <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#9CA3AF] block">
-                  {isBookingMode
+                  {isFullPaymentMode
+                    ? 'Full Payment Due Now (100%)'
+                    : isBookingMode
                     ? `Booking Advance Due Now (${advancePercentage}%)`
                     : 'Delivery Advance Due Now'}
                 </span>
@@ -319,7 +327,11 @@ export const AdvancePaymentModal: React.FC<AdvancePaymentModalProps> = ({
               </div>
               <div className="text-right">
                 <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#9CA3AF] block">
-                  {isBookingMode ? 'Remaining Balance' : 'Remaining COD'}
+                  {isFullPaymentMode
+                    ? 'Due on Delivery'
+                    : isBookingMode
+                    ? 'Remaining Balance'
+                    : 'Remaining COD'}
                 </span>
                 <p className="font-mono text-lg sm:text-xl font-bold text-emerald-400 tabular-nums mt-0.5">
                   {currencySymbol} {remainingCodAmount.toLocaleString()}
@@ -327,7 +339,7 @@ export const AdvancePaymentModal: React.FC<AdvancePaymentModalProps> = ({
               </div>
             </div>
 
-            {isBookingMode ? (
+            {showBreakdownSummary ? (
               <div className="px-4 sm:px-5 py-3.5 text-xs space-y-1.5 bg-[#FAF9F6]">
                 {bookingContext && (
                   <div className="flex items-start justify-between gap-3 pb-2 border-b border-zinc-200">
@@ -375,13 +387,17 @@ export const AdvancePaymentModal: React.FC<AdvancePaymentModalProps> = ({
                   </span>
                 </div>
                 <div className="flex justify-between text-[#E10600] font-semibold">
-                  <span>Booking Advance ({advancePercentage}%)</span>
+                  <span>
+                    {isFullPaymentMode
+                      ? '100% Full Advance Payment'
+                      : `Booking Advance (${advancePercentage}%)`}
+                  </span>
                   <span className="font-mono tabular-nums">
                     -{currencySymbol} {advanceAmount.toLocaleString()}
                   </span>
                 </div>
                 <div className="flex justify-between text-[#08090B] font-bold pt-1 border-t border-zinc-200">
-                  <span>Remaining Balance</span>
+                  <span>{isFullPaymentMode ? 'Due on Delivery' : 'Remaining Balance'}</span>
                   <span className="font-mono tabular-nums">
                     {currencySymbol} {remainingCodAmount.toLocaleString()}
                   </span>
@@ -905,7 +921,11 @@ export const AdvancePaymentModal: React.FC<AdvancePaymentModalProps> = ({
 
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-200 pb-3">
               <h3 className="font-display font-bold text-xl uppercase text-[#08090B]">
-                {isBookingMode ? 'Submit Booking Payment Details' : 'Submit Advance Payment Details'}
+                {isFullPaymentMode
+                  ? 'Submit 100% Payment Details'
+                  : isBookingMode
+                  ? 'Submit Booking Payment Details'
+                  : 'Submit Advance Payment Details'}
               </h3>
               <span className="font-mono text-[11px] font-semibold text-zinc-600 uppercase">
                 Method: {selectedMethodTitle}
@@ -1032,7 +1052,12 @@ export const AdvancePaymentModal: React.FC<AdvancePaymentModalProps> = ({
             <div className="bg-amber-50 border border-amber-200 px-3.5 py-2.5 flex items-start gap-2.5 text-xs text-amber-900">
               <ShieldAlert className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
               <p className="leading-relaxed">
-                {isBookingMode ? (
+                {isFullPaymentMode ? (
+                  <>
+                    Orders are created with status <strong>Pending Verification</strong> and confirmed once an administrator verifies your 100% payment of {currencySymbol}
+                    {advanceAmount.toLocaleString()}. No balance will be due upon delivery. Never enter any PIN or OTP.
+                  </>
+                ) : isBookingMode ? (
                   <>
                     Bookings are created with status <strong>Pending Verification</strong> and confirmed once an administrator verifies your {advancePercentage}% advance payment of {currencySymbol}
                     {advanceAmount.toLocaleString()}. Remaining balance ({currencySymbol}
@@ -1071,6 +1096,11 @@ export const AdvancePaymentModal: React.FC<AdvancePaymentModalProps> = ({
                 <>
                   <Loader2 className="w-4 h-4 animate-spin" />
                   <span>{isBookingMode ? 'Submitting Booking...' : 'Submitting Order...'}</span>
+                </>
+              ) : isFullPaymentMode ? (
+                <>
+                  <span>Verify 100% Payment &amp; Place Order</span>
+                  <ArrowRight className="w-4 h-4" />
                 </>
               ) : isBookingMode ? (
                 <>

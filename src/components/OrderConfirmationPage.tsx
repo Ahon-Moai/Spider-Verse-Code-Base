@@ -40,7 +40,10 @@ export const OrderConfirmationPage: React.FC<OrderConfirmationPageProps> = ({
   const { currencySymbol } = getShippingConfig(storeSettings);
 
   const isBookingOrder = order?.order_type === 'booking';
-  const bookingAdvancePct = Number(order?.advance_percentage || (isBookingOrder ? 30 : 0));
+  const isFullPaymentOrder = order?.order_type === 'full_payment';
+  const bookingAdvancePct = Number(
+    order?.advance_percentage || (isFullPaymentOrder ? 100 : isBookingOrder ? 30 : 0)
+  );
 
   useEffect(() => {
     if (order?.order_number) {
@@ -68,11 +71,17 @@ export const OrderConfirmationPage: React.FC<OrderConfirmationPageProps> = ({
     fetchOrderByNumber(orderNumber).then((data) => {
       if (!active) return;
       if (data && data.order) {
-        const orderType = data.order.order_type === 'booking' ? 'booking' : 'standard';
+        const rawType = data.order.order_type;
+        const orderType =
+          rawType === 'booking' || rawType === 'full_payment' ? rawType : 'standard';
         const totalAmt = Number(data.order.total_amount || 0);
         const advAmt =
           data.order.advance_amount !== undefined && data.order.advance_amount !== null
             ? Math.max(0, Number(data.order.advance_amount))
+            : orderType === 'full_payment'
+            ? totalAmt
+            : orderType === 'booking'
+            ? Math.round(totalAmt * 0.3 * 100) / 100
             : Math.max(0, Number(data.order.delivery_fee || 0));
         const remCod =
           data.order.remaining_cod_amount !== undefined &&
@@ -86,6 +95,8 @@ export const OrderConfirmationPage: React.FC<OrderConfirmationPageProps> = ({
           advance_percentage:
             data.order.advance_percentage !== undefined && data.order.advance_percentage !== null
               ? Number(data.order.advance_percentage)
+              : orderType === 'full_payment'
+              ? 100
               : orderType === 'booking'
               ? 30
               : 0,
@@ -119,17 +130,21 @@ export const OrderConfirmationPage: React.FC<OrderConfirmationPageProps> = ({
   const totalAmount = Number(order?.total_amount || 0);
   const advanceAmount =
     order?.advance_amount !== undefined && order?.advance_amount !== null
-      ? Math.max(0, Number(order.advance_amount))
+      ? Math.max(0, Number(order?.advance_amount))
+      : isFullPaymentOrder
+      ? totalAmount
       : Math.max(0, Number(order?.delivery_fee || 0));
   const remainingCodAmount =
     order?.remaining_cod_amount !== undefined && order?.remaining_cod_amount !== null
-      ? Number(order.remaining_cod_amount)
+      ? Number(order?.remaining_cod_amount)
       : Math.max(0, totalAmount - advanceAmount);
 
   const hasAdvance = advanceAmount > 0;
   const verificationInfo = formatVerificationStatus(order?.payment_verification_status);
   const paymentStatusLabel =
-    isBookingOrder && verificationInfo.tone === 'verified'
+    isFullPaymentOrder && verificationInfo.tone === 'verified'
+      ? 'Paid 100%'
+      : isBookingOrder && verificationInfo.tone === 'verified'
       ? 'Advance Paid'
       : verificationInfo.label;
 
@@ -202,12 +217,19 @@ export const OrderConfirmationPage: React.FC<OrderConfirmationPageProps> = ({
                       Booking · {bookingAdvancePct}% Advance
                     </span>
                   )}
+                  {isFullPaymentOrder && (
+                    <span className="bg-[#08090B] text-white font-mono text-[10px] font-bold uppercase tracking-wider px-2 py-0.5">
+                      100% Full Payment
+                    </span>
+                  )}
                 </div>
                 <h1 className="font-display font-black text-3xl sm:text-5xl uppercase text-[#08090B] tracking-tight leading-none tabular-nums">
                   {order.order_number}
                 </h1>
                 <p className="text-sm text-zinc-700 leading-relaxed pt-1">
-                  {isBookingOrder
+                  {isFullPaymentOrder
+                    ? 'Your order has been submitted and is awaiting verification of your 100% full advance payment.'
+                    : isBookingOrder
                     ? `Your pre-order booking has been submitted and is awaiting verification of your ${bookingAdvancePct}% advance payment.`
                     : hasAdvance
                     ? 'Your order has been submitted and is awaiting advance-payment verification.'
@@ -276,7 +298,12 @@ export const OrderConfirmationPage: React.FC<OrderConfirmationPageProps> = ({
               </div>
             ) : verificationInfo.tone === 'verified' ? (
               <div className="bg-emerald-50 border border-emerald-200 px-4 py-3.5 text-xs sm:text-sm text-emerald-900">
-                {isBookingOrder ? (
+                {isFullPaymentOrder ? (
+                  <>
+                    Your 100% full payment ({currencySymbol}
+                    {advanceAmount.toLocaleString()}) has been verified. No cash is due upon delivery.
+                  </>
+                ) : isBookingOrder ? (
                   <>
                     Your {bookingAdvancePct}% booking advance ({currencySymbol}
                     {advanceAmount.toLocaleString()}) has been verified (Advance Paid). Remaining balance of{' '}
@@ -298,7 +325,12 @@ export const OrderConfirmationPage: React.FC<OrderConfirmationPageProps> = ({
               </div>
             ) : (
               <div className="bg-amber-50 border border-amber-200 px-4 py-3.5 text-xs sm:text-sm text-amber-950 leading-relaxed">
-                {isBookingOrder ? (
+                {isFullPaymentOrder ? (
+                  <>
+                    We will verify your 100% full payment of {currencySymbol}
+                    {advanceAmount.toLocaleString()} and confirm your order shortly. Nothing will be due upon delivery.
+                  </>
+                ) : isBookingOrder ? (
                   <>
                     We will verify your {currencySymbol}
                     {advanceAmount.toLocaleString()} ({bookingAdvancePct}%) booking advance and confirm your pre-order shortly. The remaining{' '}
@@ -320,12 +352,19 @@ export const OrderConfirmationPage: React.FC<OrderConfirmationPageProps> = ({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 bg-[#FAF9F6] border border-zinc-300 p-4 sm:p-5 text-xs">
               <div className="space-y-1.5">
                 <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-zinc-500 block">
-                  {isBookingOrder
+                  {isFullPaymentOrder
+                    ? 'Full Payment Proof'
+                    : isBookingOrder
                     ? 'Booking Payment Proof'
                     : hasAdvance
                     ? 'Advance Payment Proof'
                     : 'Payment Details'}
                 </span>
+                {isFullPaymentOrder && (
+                  <p className="font-semibold text-[#08090B]">
+                    Order Type: 100% Full Payment
+                  </p>
+                )}
                 {isBookingOrder && (
                   <p className="font-semibold text-[#E10600]">
                     Order Type: Booking ({bookingAdvancePct}% Advance)
@@ -346,7 +385,7 @@ export const OrderConfirmationPage: React.FC<OrderConfirmationPageProps> = ({
                 )}
                 {hasAdvance && (
                   <p className="text-zinc-600">
-                    {isBookingOrder ? 'Payment Status:' : 'Verification Status:'}{' '}
+                    {isBookingOrder || isFullPaymentOrder ? 'Payment Status:' : 'Verification Status:'}{' '}
                     <strong
                       className={
                         verificationInfo.tone === 'verified'
@@ -364,7 +403,11 @@ export const OrderConfirmationPage: React.FC<OrderConfirmationPageProps> = ({
 
               <div className="space-y-1.5 sm:text-right">
                 <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-zinc-500 block">
-                  {isBookingOrder ? 'Booking Split' : 'Payment Split'}
+                  {isFullPaymentOrder
+                    ? 'Payment Summary'
+                    : isBookingOrder
+                    ? 'Booking Split'
+                    : 'Payment Split'}
                 </span>
                 <p className="text-zinc-700">
                   {isBookingOrder ? 'Original Product Price:' : 'Total Order Amount:'}{' '}
@@ -374,7 +417,9 @@ export const OrderConfirmationPage: React.FC<OrderConfirmationPageProps> = ({
                 </p>
                 {hasAdvance && (
                   <p className="text-zinc-700">
-                    {isBookingOrder
+                    {isFullPaymentOrder
+                      ? '100% Full Payment:'
+                      : isBookingOrder
                       ? `Booking Advance (${bookingAdvancePct}%):`
                       : 'Delivery Advance Paid:'}{' '}
                     <strong className="font-mono text-[#E10600] tabular-nums">
@@ -383,7 +428,9 @@ export const OrderConfirmationPage: React.FC<OrderConfirmationPageProps> = ({
                   </p>
                 )}
                 <p className="text-zinc-900 font-semibold pt-1">
-                  {isBookingOrder
+                  {isFullPaymentOrder
+                    ? 'Due on Delivery:'
+                    : isBookingOrder
                     ? 'Remaining Balance:'
                     : hasAdvance
                     ? 'Remaining Payable on Delivery:'
@@ -500,7 +547,9 @@ export const OrderConfirmationPage: React.FC<OrderConfirmationPageProps> = ({
               {hasAdvance && (
                 <div className="flex justify-between text-[#E10600] font-semibold">
                   <span>
-                    {isBookingOrder
+                    {isFullPaymentOrder
+                      ? '100% Full Advance Payment'
+                      : isBookingOrder
                       ? `Booking Advance (${bookingAdvancePct}%)`
                       : 'Delivery Advance Payment'}
                   </span>
@@ -512,7 +561,9 @@ export const OrderConfirmationPage: React.FC<OrderConfirmationPageProps> = ({
 
               <div className="flex items-baseline justify-between pt-3 border-t border-zinc-300">
                 <span className="font-mono font-bold uppercase tracking-wider text-[#08090B]">
-                  {isBookingOrder
+                  {isFullPaymentOrder
+                    ? 'Due on Delivery'
+                    : isBookingOrder
                     ? 'Remaining Balance'
                     : hasAdvance
                     ? 'Remaining COD on Delivery'

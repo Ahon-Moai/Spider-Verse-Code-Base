@@ -14,15 +14,26 @@ $db = Database::getConnection();
 $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 
 function normalizeOrderPaymentFields(array $row): array {
-    $orderType = (($row['order_type'] ?? 'standard') === 'booking') ? 'booking' : 'standard';
+    $rawType = $row['order_type'] ?? 'standard';
+    $orderType = in_array($rawType, ['standard', 'booking', 'full_payment'], true) ? $rawType : 'standard';
     $total = (float)($row['total_amount'] ?? 0);
     $deliveryFee = (float)($row['delivery_fee'] ?? 0);
-    $advPct = $orderType === 'booking'
-        ? (isset($row['advance_percentage']) && (float)$row['advance_percentage'] > 0 ? (float)$row['advance_percentage'] : 30.0)
-        : 0.0;
-    $advance = isset($row['advance_amount']) && $row['advance_amount'] !== null
-        ? max(0.00, (float)$row['advance_amount'])
-        : ($orderType === 'booking' ? round($total * 0.30, 2) : max(0.00, $deliveryFee));
+    if ($orderType === 'full_payment') {
+        $advPct = isset($row['advance_percentage']) && (float)$row['advance_percentage'] > 0 ? (float)$row['advance_percentage'] : 100.0;
+        $advance = isset($row['advance_amount']) && $row['advance_amount'] !== null
+            ? max(0.00, (float)$row['advance_amount'])
+            : $total;
+    } elseif ($orderType === 'booking') {
+        $advPct = isset($row['advance_percentage']) && (float)$row['advance_percentage'] > 0 ? (float)$row['advance_percentage'] : 30.0;
+        $advance = isset($row['advance_amount']) && $row['advance_amount'] !== null
+            ? max(0.00, (float)$row['advance_amount'])
+            : round($total * 0.30, 2);
+    } else {
+        $advPct = 0.0;
+        $advance = isset($row['advance_amount']) && $row['advance_amount'] !== null
+            ? max(0.00, (float)$row['advance_amount'])
+            : max(0.00, $deliveryFee);
+    }
     $remaining = isset($row['remaining_cod_amount']) && $row['remaining_cod_amount'] !== null
         ? max(0.00, (float)$row['remaining_cod_amount'])
         : max(0.00, $total - $advance);
@@ -43,7 +54,21 @@ if ($method === 'GET') {
     $search = $_GET['search'] ?? null;
 
     if ($id) {
-        $stmt = $db->prepare("SELECT * FROM orders WHERE id = ? OR order_number = ? LIMIT 1");
+        $stmt = $db->prepare("
+            SELECT o.*,
+                   s.id AS steadfast_shipment_id,
+                   s.consignment_id AS steadfast_consignment_id,
+                   s.tracking_code AS steadfast_tracking_code,
+                   s.courier_status AS steadfast_courier_status,
+                   s.submission_status AS steadfast_submission_status,
+                   s.submitted_at AS steadfast_submitted_at,
+                   s.last_tracked_at AS steadfast_last_tracked_at,
+                   s.error_message AS steadfast_error_message
+            FROM orders o
+            LEFT JOIN steadfast_shipments s ON s.order_id = o.id
+            WHERE o.id = ? OR o.order_number = ?
+            LIMIT 1
+        ");
         $stmt->execute([$id, $id]);
         $order = $stmt->fetch();
 
@@ -67,29 +92,31 @@ if ($method === 'GET') {
         $params = [];
 
         if ($statusFilter) {
-            $where[] = "order_status = ?";
+            $where[] = "o.order_status = ?";
             $params[] = $statusFilter;
         }
 
         if ($verificationFilter) {
             $allowedVerification = ['pending_verification', 'verified', 'rejected'];
             if (in_array($verificationFilter, $allowedVerification, true)) {
-                $where[] = "COALESCE(payment_verification_status, 'pending_verification') = ?";
+                $where[] = "COALESCE(o.payment_verification_status, 'pending_verification') = ?";
                 $params[] = $verificationFilter;
             }
         }
 
         if ($orderTypeFilter) {
-            $allowedTypes = ['standard', 'booking'];
+            $allowedTypes = ['standard', 'booking', 'full_payment'];
             if (in_array($orderTypeFilter, $allowedTypes, true)) {
-                $where[] = "COALESCE(order_type, 'standard') = ?";
+                $where[] = "COALESCE(o.order_type, 'standard') = ?";
                 $params[] = $orderTypeFilter;
             }
         }
 
         if ($search) {
-            $where[] = "(order_number LIKE ? OR customer_name LIKE ? OR customer_phone LIKE ? OR transaction_ref LIKE ? OR sender_number LIKE ?)";
+            $where[] = "(o.order_number LIKE ? OR o.customer_name LIKE ? OR o.customer_phone LIKE ? OR o.transaction_ref LIKE ? OR o.sender_number LIKE ? OR s.consignment_id LIKE ? OR s.tracking_code LIKE ?)";
             $term = '%' . $search . '%';
+            $params[] = $term;
+            $params[] = $term;
             $params[] = $term;
             $params[] = $term;
             $params[] = $term;
@@ -98,7 +125,21 @@ if ($method === 'GET') {
         }
 
         $whereSql = implode(' AND ', $where);
-        $sql = "SELECT * FROM orders WHERE $whereSql ORDER BY created_at DESC";
+        $sql = "
+            SELECT o.*,
+                   s.id AS steadfast_shipment_id,
+                   s.consignment_id AS steadfast_consignment_id,
+                   s.tracking_code AS steadfast_tracking_code,
+                   s.courier_status AS steadfast_courier_status,
+                   s.submission_status AS steadfast_submission_status,
+                   s.submitted_at AS steadfast_submitted_at,
+                   s.last_tracked_at AS steadfast_last_tracked_at,
+                   s.error_message AS steadfast_error_message
+            FROM orders o
+            LEFT JOIN steadfast_shipments s ON s.order_id = o.id
+            WHERE $whereSql
+            ORDER BY o.created_at DESC
+        ";
 
         $stmt = $db->prepare($sql);
         $stmt->execute($params);
@@ -188,11 +229,13 @@ if ($method === 'GET') {
         $verifiedAtClause = "";
         $verificationParams = [];
 
-        $isBookingOrder = (($order['order_type'] ?? 'standard') === 'booking');
+        $rawOrderType = $order['order_type'] ?? 'standard';
+        $isBookingOrder = ($rawOrderType === 'booking');
+        $isFullPaymentOrder = ($rawOrderType === 'full_payment');
 
         if ($newVerificationStatus !== null) {
             if ($newVerificationStatus === 'verified') {
-                if ($isBookingOrder && $newPaymentStatus === null) {
+                if (($isBookingOrder || $isFullPaymentOrder) && $newPaymentStatus === null) {
                     $verifiedAtClause = ", payment_verification_status = ?, payment_verified_at = CURRENT_TIMESTAMP, payment_verified_by = ?, payment_rejection_reason = NULL, payment_status = 'paid'";
                 } else {
                     $verifiedAtClause = ", payment_verification_status = ?, payment_verified_at = CURRENT_TIMESTAMP, payment_verified_by = ?, payment_rejection_reason = NULL";
@@ -226,9 +269,13 @@ if ($method === 'GET') {
         if ($newVerificationStatus && $newVerificationStatus !== $oldVerificationStatus) {
             $advVal = isset($order['advance_amount']) && $order['advance_amount'] !== null
                 ? (float)$order['advance_amount']
-                : ($isBookingOrder ? round((float)$order['total_amount'] * 0.30, 2) : (float)($order['delivery_fee'] ?? 0));
+                : ($isFullPaymentOrder
+                    ? (float)$order['total_amount']
+                    : ($isBookingOrder ? round((float)$order['total_amount'] * 0.30, 2) : (float)($order['delivery_fee'] ?? 0)));
             $advLabel = '৳' . number_format($advVal, 0);
-            $prefix = $isBookingOrder ? 'Booking 30% advance payment' : 'Advance payment';
+            $prefix = $isFullPaymentOrder
+                ? '100% Full payment'
+                : ($isBookingOrder ? 'Booking 30% advance payment' : 'Advance payment');
             $vNote = $newVerificationStatus === 'verified'
                 ? "{$prefix} ({$advLabel}) manually verified by {$admin['username']}"
                 : ($newVerificationStatus === 'rejected'
@@ -248,7 +295,21 @@ if ($method === 'GET') {
         $db->commit();
 
         // Return refreshed order object
-        $refreshStmt = $db->prepare("SELECT * FROM orders WHERE id = ? LIMIT 1");
+        $refreshStmt = $db->prepare("
+            SELECT o.*,
+                   s.id AS steadfast_shipment_id,
+                   s.consignment_id AS steadfast_consignment_id,
+                   s.tracking_code AS steadfast_tracking_code,
+                   s.courier_status AS steadfast_courier_status,
+                   s.submission_status AS steadfast_submission_status,
+                   s.submitted_at AS steadfast_submitted_at,
+                   s.last_tracked_at AS steadfast_last_tracked_at,
+                   s.error_message AS steadfast_error_message
+            FROM orders o
+            LEFT JOIN steadfast_shipments s ON s.order_id = o.id
+            WHERE o.id = ?
+            LIMIT 1
+        ");
         $refreshStmt->execute([$order['id']]);
         $updatedOrder = normalizeOrderPaymentFields($refreshStmt->fetch());
 

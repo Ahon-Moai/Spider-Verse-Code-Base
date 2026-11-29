@@ -9,6 +9,33 @@
 // Root directory of application
 $rootDir = __DIR__;
 
+// Lightweight server-side .env loader (never overwrites real server env vars)
+$dotEnvFile = $rootDir . '/.env';
+if (is_file($dotEnvFile) && is_readable($dotEnvFile)) {
+    $lines = file($dotEnvFile, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
+    if (is_array($lines)) {
+        foreach ($lines as $line) {
+            $trimmed = trim($line);
+            if ($trimmed === '' || str_starts_with($trimmed, '#')) continue;
+            $eqPos = strpos($trimmed, '=');
+            if ($eqPos === false) continue;
+            $envKey = trim(substr($trimmed, 0, $eqPos));
+            $envVal = trim(substr($trimmed, $eqPos + 1));
+            if ($envKey === '') continue;
+            if (
+                (str_starts_with($envVal, '"') && str_ends_with($envVal, '"')) ||
+                (str_starts_with($envVal, "'") && str_ends_with($envVal, "'"))
+            ) {
+                $envVal = substr($envVal, 1, -1);
+            }
+            if (getenv($envKey) === false && !array_key_exists($envKey, $_ENV)) {
+                $_ENV[$envKey] = $envVal;
+                @putenv("{$envKey}={$envVal}");
+            }
+        }
+    }
+}
+
 // Default configuration with placeholders
 $defaults = [
     'env' => getenv('APP_ENV') ?: ($_ENV['APP_ENV'] ?? 'production'),
@@ -27,7 +54,12 @@ $defaults = [
         'dir' => $rootDir . '/uploads',
         'public_path' => '/uploads',
         'max_size_mb' => (int)(getenv('MAX_UPLOAD_SIZE_MB') ?: ($_ENV['MAX_UPLOAD_SIZE_MB'] ?? 50)),
-    ]
+    ],
+    'steadfast' => [
+        'api_key' => trim((string)(getenv('STEADFAST_API_KEY') ?: ($_ENV['STEADFAST_API_KEY'] ?? ''))),
+        'secret_key' => trim((string)(getenv('STEADFAST_SECRET_KEY') ?: ($_ENV['STEADFAST_SECRET_KEY'] ?? ''))),
+        'base_url' => rtrim(trim((string)(getenv('STEADFAST_BASE_URL') ?: ($_ENV['STEADFAST_BASE_URL'] ?? 'https://portal.packzy.com/api/v1'))), '/'),
+    ],
 ];
 
 // Load git-ignored local configuration if present

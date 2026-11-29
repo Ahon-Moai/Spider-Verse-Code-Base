@@ -18,7 +18,8 @@ import {
   Moon,
   FlaskConical,
   PanelLeftClose,
-  PanelLeftOpen
+  PanelLeftOpen,
+  Truck
 } from 'lucide-react';
 import { AnalyticsDashboard } from './AnalyticsDashboard';
 import { ProductManager } from './ProductManager';
@@ -29,6 +30,7 @@ import { HomepageCMS } from './HomepageCMS';
 import { SettingsCMS } from './SettingsCMS';
 import { MediaManager } from './MediaManager';
 import { InventoryManager } from './InventoryManager';
+import { SteadfastCourierManager } from './SteadfastCourierManager';
 
 interface AdminLayoutProps {
   user: {
@@ -47,6 +49,7 @@ type AdminTabId =
   | 'inventory'
   | 'collections'
   | 'orders'
+  | 'steadfast'
   | 'customers'
   | 'homepage'
   | 'settings'
@@ -99,6 +102,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
       title: 'Sales & Customers',
       items: [
         { id: 'orders', label: 'Orders & Invoices', icon: ShoppingBag, desc: 'Track customer orders' },
+        { id: 'steadfast', label: 'Steadfast Courier', icon: Truck, desc: 'Shipments, bulk booking & tracking' },
         { id: 'customers', label: 'Customer Directory', icon: Users, desc: 'Customer accounts & contact' }
       ]
     },
@@ -439,6 +443,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
           {activeTab === 'inventory' && <InventoryManager csrfToken={csrfToken} />}
           {activeTab === 'collections' && <CollectionManager csrfToken={csrfToken} />}
           {activeTab === 'orders' && <OrderManager csrfToken={csrfToken} />}
+          {activeTab === 'steadfast' && <SteadfastCourierManager csrfToken={csrfToken} />}
           {activeTab === 'customers' && <CustomerManager csrfToken={csrfToken} />}
           {activeTab === 'homepage' && <HomepageCMS csrfToken={csrfToken} />}
           {activeTab === 'settings' && <SettingsCMS csrfToken={csrfToken} />}

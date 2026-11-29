@@ -560,7 +560,7 @@ export const ShoppingBagPage: React.FC<ShoppingBagPageProps> = ({
                         </span>
                       </div>
                       <p className="text-[11px] text-zinc-500 leading-snug pt-1">
-                        Select 30% Advance Payment on the Checkout page to confirm your pre-order. Delivery charge applies at checkout.
+                        Choose 30% Advance or 100% Full Payment at Checkout to confirm your pre-order. Delivery charge applies at checkout.
                       </p>
                     </div>
                   )}

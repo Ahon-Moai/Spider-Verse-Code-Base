@@ -17,6 +17,7 @@ import {
   computeBookingAdvanceSplit,
   isProductBookable,
 } from '../utils/advancePayment';
+import { trackViewContent } from '../utils/metaPixel';
 
 interface ProductDetailPageProps {
   product: FragranceProduct | null;
@@ -118,6 +119,8 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
     [galleryImages.length]
   );
 
+  const lastTrackedProductIdRef = useRef<string | null>(null);
+
   useEffect(() => {
     selectedImageIndexRef.current = 0;
     setSelectedImageIndex(0);
@@ -132,6 +135,10 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
     }
     if (product?.id) {
       window.scrollTo({ top: 0, behavior: 'smooth' });
+      if (lastTrackedProductIdRef.current !== product.id) {
+        lastTrackedProductIdRef.current = product.id;
+        trackViewContent(product);
+      }
     }
   }, [product?.id]);
 

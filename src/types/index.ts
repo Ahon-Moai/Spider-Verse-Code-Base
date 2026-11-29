@@ -88,10 +88,12 @@ export interface OrderQuoteItem {
 
 export type AdvancePaymentMethod = 'bkash' | 'nagad' | 'bank_transfer';
 
+export type OrderPaymentType = 'standard' | 'booking' | 'full_payment';
+
 export type PaymentVerificationStatus = 'pending_verification' | 'verified' | 'rejected';
 
 export interface OrderQuoteResponse {
-  order_type?: 'standard' | 'booking';
+  order_type?: OrderPaymentType;
   advance_percentage?: number;
   items: OrderQuoteItem[];
   subtotal: number;
@@ -117,7 +119,7 @@ export interface OrderQuoteResponse {
 
 export interface CompletedOrderData {
   order_number: string;
-  order_type?: 'standard' | 'booking';
+  order_type?: OrderPaymentType;
   advance_percentage?: number;
   customer_name: string;
   customer_phone?: string;

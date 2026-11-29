@@ -32,6 +32,11 @@ import {
   getErrorMessage,
 } from './services/api';
 import { getItemMaxStock } from './utils/checkout';
+import {
+  trackAddToCart,
+  trackPageView,
+  trackPurchase,
+} from './utils/metaPixel';
 
 const CART_STORAGE_KEY = 'spiderverse_cart_v1';
 const COUPON_STORAGE_KEY = 'spiderverse_coupon_v1';
@@ -244,6 +249,13 @@ export default function App() {
   }, [route.path]);
 
   useEffect(() => {
+    if (viewMode === 'admin' || route.path === 'admin') return;
+    const pathname = window.location.pathname.replace(/\/+$/, '') || '/';
+    const routeKey = `${pathname}${window.location.search}`;
+    trackPageView(routeKey);
+  }, [route, viewMode]);
+
+  useEffect(() => {
     const checkSession = async () => {
       try {
         const res = await fetch('/api/auth.php?action=me');
@@ -336,6 +348,14 @@ export default function App() {
     qty = 1
   ) => {
     const maxStock = getItemMaxStock(product, size);
+    const existingBefore = cartRef.current.find(
+      (item) => item.product.id === product.id && item.selectedSize === size
+    );
+    const currentQtyBefore = existingBefore ? existingBefore.quantity : 0;
+    const allowedTotal =
+      maxStock !== null ? Math.min(maxStock, currentQtyBefore + qty) : currentQtyBefore + qty;
+    const actualAddedQty = Math.max(0, allowedTotal - currentQtyBefore);
+
     let reachedCap = false;
 
     setCart((prev) => {
@@ -372,6 +392,10 @@ export default function App() {
       ];
     });
 
+    if (actualAddedQty > 0) {
+      trackAddToCart(product, price, actualAddedQty);
+    }
+
     if (reachedCap && maxStock !== null) {
       showToast(`Maximum available stock (${maxStock}) reached for ${product.name}`);
     } else {
@@ -391,19 +415,30 @@ export default function App() {
     const existingIdx = cartRef.current.findIndex(
       (item) => item.product.id === product.id && item.selectedSize === size
     );
+    const currentQtyBefore =
+      existingIdx > -1 ? cartRef.current[existingIdx].quantity : 0;
+    const targetTotalQty =
+      maxStock !== null
+        ? Math.min(maxStock, currentQtyBefore + nextQty)
+        : currentQtyBefore + nextQty;
+    const actualAddedQty = Math.max(0, targetTotalQty - currentQtyBefore);
+
     let updatedCart: CartItem[];
     if (existingIdx > -1) {
       updatedCart = [...cartRef.current];
-      const desired = updatedCart[existingIdx].quantity + nextQty;
       updatedCart[existingIdx] = {
         ...updatedCart[existingIdx],
-        quantity: maxStock !== null ? Math.min(maxStock, desired) : desired,
+        quantity: targetTotalQty,
       };
     } else {
       updatedCart = [
         ...cartRef.current,
         { product, selectedSize: size, price, quantity: Math.max(1, nextQty) },
       ];
+    }
+
+    if (actualAddedQty > 0) {
+      trackAddToCart(product, price, actualAddedQty);
     }
 
     cartRef.current = updatedCart;
@@ -442,7 +477,8 @@ export default function App() {
   };
 
   const handleOrderSuccess = (order: CompletedOrderData) => {
-    // Only clear cart & coupon AFTER backend confirms order creation
+    // Only clear cart, track Purchase, and navigate AFTER backend confirms order creation
+    trackPurchase(order);
     setCart([]);
     cartRef.current = [];
     setAppliedCoupon('');

@@ -72,15 +72,26 @@ if ($method === 'GET') {
         jsonError('Order not found', 404);
     }
 
-    $orderType = (($order['order_type'] ?? 'standard') === 'booking') ? 'booking' : 'standard';
+    $rawOrderType = $order['order_type'] ?? 'standard';
+    $orderType = in_array($rawOrderType, ['standard', 'booking', 'full_payment'], true) ? $rawOrderType : 'standard';
     $totalAmount = (float)($order['total_amount'] ?? 0);
     $deliveryFeeVal = (float)($order['delivery_fee'] ?? 0);
-    $advancePercentage = $orderType === 'booking'
-        ? (isset($order['advance_percentage']) && (float)$order['advance_percentage'] > 0 ? (float)$order['advance_percentage'] : 30.0)
-        : 0.0;
-    $advanceAmount = isset($order['advance_amount']) && $order['advance_amount'] !== null
-        ? max(0.00, (float)$order['advance_amount'])
-        : ($orderType === 'booking' ? round($totalAmount * 0.30, 2) : max(0.00, $deliveryFeeVal));
+    if ($orderType === 'full_payment') {
+        $advancePercentage = isset($order['advance_percentage']) && (float)$order['advance_percentage'] > 0 ? (float)$order['advance_percentage'] : 100.0;
+        $advanceAmount = isset($order['advance_amount']) && $order['advance_amount'] !== null
+            ? max(0.00, (float)$order['advance_amount'])
+            : $totalAmount;
+    } elseif ($orderType === 'booking') {
+        $advancePercentage = isset($order['advance_percentage']) && (float)$order['advance_percentage'] > 0 ? (float)$order['advance_percentage'] : 30.0;
+        $advanceAmount = isset($order['advance_amount']) && $order['advance_amount'] !== null
+            ? max(0.00, (float)$order['advance_amount'])
+            : round($totalAmount * 0.30, 2);
+    } else {
+        $advancePercentage = 0.0;
+        $advanceAmount = isset($order['advance_amount']) && $order['advance_amount'] !== null
+            ? max(0.00, (float)$order['advance_amount'])
+            : max(0.00, $deliveryFeeVal);
+    }
     $remainingCod = isset($order['remaining_cod_amount']) && $order['remaining_cod_amount'] !== null
         ? max(0.00, (float)$order['remaining_cod_amount'])
         : max(0.00, $totalAmount - $advanceAmount);
@@ -109,7 +120,7 @@ if ($method === 'GET') {
     // Server-side Quote & Validation (Pricing, Delivery, Coupon, Stock, Booking / Delivery Advance)
     if ($action === 'quote') {
         $orderType = strtolower(trim((string)($input['order_type'] ?? 'standard')));
-        if (!in_array($orderType, ['standard', 'booking'], true)) {
+        if (!in_array($orderType, ['standard', 'booking', 'full_payment'], true)) {
             jsonError('Invalid order type.', 400);
         }
 
@@ -182,7 +193,7 @@ if ($method === 'GET') {
             jsonError('30% advance payment is only available when your bag includes a Pre-Order product.', 400);
         }
         if ($orderType === 'standard' && $hasBookableProd) {
-            jsonError('Your bag contains a Pre-Order product. Please select the 30% Advance Payment option.', 400);
+            jsonError('Cash on Delivery is not available for Pre-Order products. Please select 30% Advance or 100% Full Payment.', 400);
         }
 
         $isOutsideZone = in_array(strtolower($cityZone), ['outside_dhaka', 'outside_chittagong'], true);
@@ -221,7 +232,11 @@ if ($method === 'GET') {
         }
 
         $totalAmount = round(max(0, ($subtotal - $discount)) + $deliveryFee, 2);
-        if ($orderType === 'booking') {
+        if ($orderType === 'full_payment') {
+            $advancePercentage = 100.00;
+            $advanceAmount = $totalAmount;
+            $remainingCodAmount = 0.00;
+        } elseif ($orderType === 'booking') {
             $advancePercentage = 30.00;
             $advanceAmount = round($totalAmount * 0.30, 2);
             $remainingCodAmount = round(max(0.00, $totalAmount - $advanceAmount), 2);
@@ -252,7 +267,7 @@ if ($method === 'GET') {
     }
 
     $orderType = strtolower(trim((string)($input['order_type'] ?? 'standard')));
-    if (!in_array($orderType, ['standard', 'booking'], true)) {
+    if (!in_array($orderType, ['standard', 'booking', 'full_payment'], true)) {
         jsonError('Invalid order type.', 400);
     }
 
@@ -302,15 +317,26 @@ if ($method === 'GET') {
             $existingItemsStmt->execute([$existingOrder['id']]);
             $existingItems = $existingItemsStmt->fetchAll();
 
-            $existingType = (($existingOrder['order_type'] ?? 'standard') === 'booking') ? 'booking' : 'standard';
+            $rawExistingType = $existingOrder['order_type'] ?? 'standard';
+            $existingType = in_array($rawExistingType, ['standard', 'booking', 'full_payment'], true) ? $rawExistingType : 'standard';
             $existingTotal = (float)$existingOrder['total_amount'];
             $existingDelivery = (float)$existingOrder['delivery_fee'];
-            $existingAdvPct = $existingType === 'booking'
-                ? (isset($existingOrder['advance_percentage']) && (float)$existingOrder['advance_percentage'] > 0 ? (float)$existingOrder['advance_percentage'] : 30.0)
-                : 0.0;
-            $existingAdvance = isset($existingOrder['advance_amount']) && $existingOrder['advance_amount'] !== null
-                ? max(0.00, (float)$existingOrder['advance_amount'])
-                : ($existingType === 'booking' ? round($existingTotal * 0.30, 2) : max(0.00, $existingDelivery));
+            if ($existingType === 'full_payment') {
+                $existingAdvPct = isset($existingOrder['advance_percentage']) && (float)$existingOrder['advance_percentage'] > 0 ? (float)$existingOrder['advance_percentage'] : 100.0;
+                $existingAdvance = isset($existingOrder['advance_amount']) && $existingOrder['advance_amount'] !== null
+                    ? max(0.00, (float)$existingOrder['advance_amount'])
+                    : $existingTotal;
+            } elseif ($existingType === 'booking') {
+                $existingAdvPct = isset($existingOrder['advance_percentage']) && (float)$existingOrder['advance_percentage'] > 0 ? (float)$existingOrder['advance_percentage'] : 30.0;
+                $existingAdvance = isset($existingOrder['advance_amount']) && $existingOrder['advance_amount'] !== null
+                    ? max(0.00, (float)$existingOrder['advance_amount'])
+                    : round($existingTotal * 0.30, 2);
+            } else {
+                $existingAdvPct = 0.0;
+                $existingAdvance = isset($existingOrder['advance_amount']) && $existingOrder['advance_amount'] !== null
+                    ? max(0.00, (float)$existingOrder['advance_amount'])
+                    : max(0.00, $existingDelivery);
+            }
             $existingRemaining = isset($existingOrder['remaining_cod_amount']) && $existingOrder['remaining_cod_amount'] !== null
                 ? max(0.00, (float)$existingOrder['remaining_cod_amount'])
                 : max(0.00, $existingTotal - $existingAdvance);
@@ -421,7 +447,7 @@ if ($method === 'GET') {
         jsonError('30% advance payment is only available when your order includes a Pre-Order product.', 400);
     }
     if ($orderType === 'standard' && $hasBookableProd) {
-        jsonError('Your bag contains a Pre-Order product. Please select the 30% Advance Payment option at checkout.', 400);
+        jsonError('Cash on Delivery is not available for Pre-Order products. Please select 30% Advance or 100% Full Payment at checkout.', 400);
     }
 
     // Calculate location-based delivery fee
@@ -451,7 +477,24 @@ if ($method === 'GET') {
     // Server-authoritative totals
     $totalAmount = round(max(0, ($subtotal - $discount)) + $deliveryFee, 2);
 
-    if ($orderType === 'booking') {
+    if ($orderType === 'full_payment') {
+        if ($totalAmount <= 0) {
+            jsonError('Order total must be greater than zero.', 400);
+        }
+        $advancePercentage = 100.00;
+        $advanceAmount = $totalAmount;
+        $remainingCodAmount = 0.00;
+
+        if (isset($input['advance_percentage']) && abs((float)$input['advance_percentage'] - 100.0) > 0.01) {
+            jsonError('Invalid full payment advance percentage.', 400);
+        }
+        if (isset($input['advance_amount']) && abs((float)$input['advance_amount'] - $advanceAmount) > 0.05) {
+            jsonError('Full payment amount mismatch detected. Please refresh and try again.', 400);
+        }
+        if (isset($input['total_amount']) && abs((float)$input['total_amount'] - $totalAmount) > 0.05) {
+            jsonError('Order total mismatch detected. Please refresh and try again.', 400);
+        }
+    } elseif ($orderType === 'booking') {
         if ($totalAmount <= 0) {
             jsonError('Booking total must be greater than zero.', 400);
         }
@@ -625,7 +668,9 @@ if ($method === 'GET') {
 
         // 5. Status History
         $advFormatted = number_format($advanceAmount, 0);
-        if ($orderType === 'booking') {
+        if ($orderType === 'full_payment') {
+            $histNote = "Order submitted with 100% full {$paymentMethod} payment (৳{$advFormatted}, Ref: {$transactionRef}) — Pending Verification";
+        } elseif ($orderType === 'booking') {
             $histNote = "Pre-order booking submitted with 30% {$paymentMethod} advance (৳{$advFormatted}, Ref: {$transactionRef}) — Pending Verification";
         } else {
             $histNote = $advanceAmount > 0
@@ -661,9 +706,11 @@ if ($method === 'GET') {
             'payment_rejection_reason' => null,
             'status' => 'pending',
             'items' => $validatedItems
-        ], 201, $orderType === 'booking'
-            ? 'Booking submitted and awaiting 30% advance payment verification'
-            : ($advanceAmount > 0 ? 'Order submitted and awaiting advance payment verification' : 'Order submitted successfully'));
+        ], 201, $orderType === 'full_payment'
+            ? 'Order submitted and awaiting 100% payment verification'
+            : ($orderType === 'booking'
+                ? 'Booking submitted and awaiting 30% advance payment verification'
+                : ($advanceAmount > 0 ? 'Order submitted and awaiting advance payment verification' : 'Order submitted successfully')));
 
     } catch (\Exception $e) {
         if ($db->inTransaction()) {

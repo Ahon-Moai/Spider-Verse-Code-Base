@@ -9,12 +9,20 @@ import {
   XCircle,
   Clock,
   Search,
+  Truck,
+  RefreshCw,
+  Send,
+  RotateCcw,
 } from 'lucide-react';
 import {
   formatAdvancePaymentMethod,
   formatVerificationStatus,
 } from '../utils/advancePayment';
 import { formatZoneLabel } from '../utils/checkout';
+import {
+  formatCourierStatusLabel,
+  getCourierStatusTone,
+} from './SteadfastCourierManager';
 
 interface OrderItem {
   id: number;
@@ -29,7 +37,7 @@ interface OrderItem {
 interface Order {
   id: number;
   order_number: string;
-  order_type?: 'standard' | 'booking';
+  order_type?: 'standard' | 'booking' | 'full_payment';
   advance_percentage?: number;
   customer_name: string;
   customer_phone: string;
@@ -57,6 +65,14 @@ interface Order {
   internal_notes?: string;
   created_at: string;
   items?: OrderItem[];
+  steadfast_shipment_id?: number | null;
+  steadfast_consignment_id?: string | null;
+  steadfast_tracking_code?: string | null;
+  steadfast_courier_status?: string | null;
+  steadfast_submission_status?: 'pending' | 'submitted' | 'failed' | null;
+  steadfast_submitted_at?: string | null;
+  steadfast_last_tracked_at?: string | null;
+  steadfast_error_message?: string | null;
 }
 
 interface OrderManagerProps {
@@ -81,6 +97,11 @@ export const OrderManager: React.FC<OrderManagerProps> = ({ csrfToken }) => {
   const [rejectDraftOpen, setRejectDraftOpen] = useState(false);
   const [rejectionReasonInput, setRejectionReasonInput] = useState('');
   const [verificationActionError, setVerificationActionError] = useState<string | null>(null);
+  const [steadfastBusyId, setSteadfastBusyId] = useState<number | null>(null);
+  const [steadfastNotice, setSteadfastNotice] = useState<{
+    type: 'success' | 'error';
+    text: string;
+  } | null>(null);
 
   const fetchOrders = async (searchOverride?: string) => {
     setLoading(true);
@@ -214,6 +235,88 @@ export const OrderManager: React.FC<OrderManagerProps> = ({ csrfToken }) => {
     }
   };
 
+  const handleSendToSteadfast = async (orderId: number) => {
+    setSteadfastNotice(null);
+    setSteadfastBusyId(orderId);
+    try {
+      const res = await fetch('/api/admin/steadfast.php', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-CSRF-Token': csrfToken,
+        },
+        body: JSON.stringify({
+          action: 'send_single',
+          order_id: orderId,
+        }),
+      });
+      const data = await res.json();
+      if (data.success) {
+        setSteadfastNotice({
+          type: 'success',
+          text: data.message || 'Submitted to Steadfast Courier.',
+        });
+      } else {
+        setSteadfastNotice({
+          type: 'error',
+          text: data.error || 'Failed to submit order to Steadfast.',
+        });
+      }
+      await fetchOrders();
+      if (selectedOrder && selectedOrder.id === orderId) {
+        await handleSelectOrder(orderId);
+      }
+    } catch {
+      setSteadfastNotice({
+        type: 'error',
+        text: 'Network error while sending order to Steadfast.',
+      });
+    } finally {
+      setSteadfastBusyId(null);
+    }
+  };
+
+  const handleRefreshSteadfastStatus = async (orderId: number) => {
+    setSteadfastNotice(null);
+    setSteadfastBusyId(orderId);
+    try {
+      const res = await fetch('/api/admin/steadfast.php', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-CSRF-Token': csrfToken,
+        },
+        body: JSON.stringify({
+          action: 'sync_status',
+          order_id: orderId,
+        }),
+      });
+      const data = await res.json();
+      if (data.success) {
+        setSteadfastNotice({
+          type: 'success',
+          text: data.message || 'Steadfast tracking status updated.',
+        });
+      } else {
+        setSteadfastNotice({
+          type: 'error',
+          text: data.error || 'Failed to refresh tracking status.',
+        });
+      }
+      await fetchOrders();
+      if (selectedOrder && selectedOrder.id === orderId) {
+        await handleSelectOrder(orderId);
+      }
+    } catch {
+      setSteadfastNotice({
+        type: 'error',
+        text: 'Network error while syncing Steadfast tracking status.',
+      });
+    } finally {
+      setSteadfastBusyId(null);
+    }
+  };
+
   const statusBadges: Record<string, string> = {
     pending:
       'bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-900/60',
@@ -240,11 +343,14 @@ export const OrderManager: React.FC<OrderManagerProps> = ({ csrfToken }) => {
 
   const getOrderSplit = (o: Order) => {
     const isBooking = o.order_type === 'booking';
+    const isFullPayment = o.order_type === 'full_payment';
     const total = Number(o.total_amount || 0);
-    const advPct = isBooking ? Number(o.advance_percentage || 30) : 0;
+    const advPct = isFullPayment ? Number(o.advance_percentage || 100) : isBooking ? Number(o.advance_percentage || 30) : 0;
     const advance =
       o.advance_amount !== undefined && o.advance_amount !== null
         ? Math.max(0, Number(o.advance_amount))
+        : isFullPayment
+        ? total
         : isBooking
         ? Math.round(total * (advPct / 100) * 100) / 100
         : Math.max(0, Number(o.delivery_fee || 0));
@@ -252,7 +358,7 @@ export const OrderManager: React.FC<OrderManagerProps> = ({ csrfToken }) => {
       o.remaining_cod_amount !== undefined && o.remaining_cod_amount !== null
         ? Math.max(0, Number(o.remaining_cod_amount))
         : Math.max(0, total - advance);
-    return { isBooking, advPct, total, advance, remaining };
+    return { isBooking, isFullPayment, advPct, total, advance, remaining };
   };
 
   const totalPages = Math.max(1, Math.ceil(orders.length / PAGE_SIZE));
@@ -302,8 +408,9 @@ export const OrderManager: React.FC<OrderManagerProps> = ({ csrfToken }) => {
             <div className="inline-flex flex-wrap items-center gap-1 bg-zinc-100 dark:bg-zinc-900 p-1 rounded-lg border border-zinc-200/80 dark:border-zinc-800">
               {[
                 { value: '', label: 'All Types' },
-                { value: 'booking', label: 'Booking Orders' },
-                { value: 'standard', label: 'Regular Orders' },
+                { value: 'booking', label: 'Booking (30%)' },
+                { value: 'full_payment', label: '100% Full Paid' },
+                { value: 'standard', label: 'Regular COD' },
               ].map((item) => (
                 <button
                   key={item.value || 'all-types'}
@@ -362,6 +469,25 @@ export const OrderManager: React.FC<OrderManagerProps> = ({ csrfToken }) => {
         </div>
       </div>
 
+      {steadfastNotice && (
+        <div
+          className={`p-3 rounded-lg border text-xs flex items-center justify-between gap-2 ${
+            steadfastNotice.type === 'success'
+              ? 'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-900/60 text-emerald-900 dark:text-emerald-200'
+              : 'bg-rose-50 dark:bg-rose-950/30 border-rose-200 dark:border-rose-900/60 text-rose-900 dark:text-rose-200'
+          }`}
+        >
+          <span className="font-medium">{steadfastNotice.text}</span>
+          <button
+            type="button"
+            onClick={() => setSteadfastNotice(null)}
+            className="p-1 rounded hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
       {/* Orders Table */}
       <div className="bg-white dark:bg-[#111113] border border-zinc-200/80 dark:border-zinc-800/80 rounded-lg overflow-hidden">
         <div className="overflow-x-auto">
@@ -415,6 +541,11 @@ export const OrderManager: React.FC<OrderManagerProps> = ({ csrfToken }) => {
                               BOOKING
                             </span>
                           )}
+                          {split.isFullPayment && (
+                            <span className="inline-flex items-center px-1.5 py-0.5 text-[10px] font-mono font-bold uppercase tracking-wider rounded bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30">
+                              100% PAID
+                            </span>
+                          )}
                         </div>
                       </td>
                       <td className="py-3 px-4 whitespace-nowrap">
@@ -439,7 +570,9 @@ export const OrderManager: React.FC<OrderManagerProps> = ({ csrfToken }) => {
                           ৳ {split.total.toLocaleString()}
                         </span>
                         <span className="text-[10px] text-zinc-500 dark:text-zinc-400 block">
-                          {split.isBooking
+                          {split.isFullPayment
+                            ? `100% Adv ৳${split.advance.toLocaleString()} · Due ৳0`
+                            : split.isBooking
                             ? `Adv (${split.advPct}%) ৳${split.advance.toLocaleString()} · Bal ৳${split.remaining.toLocaleString()}`
                             : `${formatZoneLabel(o.city_zone)} · Adv ৳${split.advance} · COD ৳${split.remaining.toLocaleString()}`}
                         </span>
@@ -458,7 +591,11 @@ export const OrderManager: React.FC<OrderManagerProps> = ({ csrfToken }) => {
                             <Clock className="w-3 h-3" />
                           )}
                           <span>
-                            {split.isBooking && vInfo.tone === 'verified' ? 'Advance Paid' : vInfo.label}
+                            {split.isFullPayment && vInfo.tone === 'verified'
+                              ? 'Paid 100%'
+                              : split.isBooking && vInfo.tone === 'verified'
+                              ? 'Advance Paid'
+                              : vInfo.label}
                           </span>
                         </span>
                       </td>
@@ -471,12 +608,65 @@ export const OrderManager: React.FC<OrderManagerProps> = ({ csrfToken }) => {
                         >
                           {o.order_status}
                         </span>
+                        {o.steadfast_submission_status === 'submitted' && o.steadfast_consignment_id && (
+                          <div className="mt-1 flex items-center gap-1">
+                            <span
+                              className={`inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px] font-medium border rounded ${getCourierStatusTone(
+                                o.steadfast_courier_status
+                              )}`}
+                              title={`Steadfast CID: ${o.steadfast_consignment_id}`}
+                            >
+                              <Truck className="w-2.5 h-2.5" />
+                              <span>{formatCourierStatusLabel(o.steadfast_courier_status)}</span>
+                            </span>
+                          </div>
+                        )}
                       </td>
                       <td className="py-3 px-4 text-zinc-400 dark:text-zinc-500 text-[11px] font-mono tabular-nums whitespace-nowrap">
                         {o.created_at}
                       </td>
                       <td className="py-3 px-4 text-right whitespace-nowrap">
                         <div className="inline-flex items-center gap-1">
+                          {o.steadfast_submission_status === 'submitted' && o.steadfast_consignment_id ? (
+                            <button
+                              type="button"
+                              disabled={steadfastBusyId === o.id}
+                              onClick={() => handleRefreshSteadfastStatus(o.id)}
+                              className="p-1.5 rounded-md text-emerald-600 hover:bg-emerald-50 dark:text-emerald-400 dark:hover:bg-emerald-950/40 transition-colors cursor-pointer disabled:opacity-40"
+                              title={`Refresh Steadfast Tracking (CID: ${o.steadfast_consignment_id})`}
+                            >
+                              <RefreshCw className={`w-3.5 h-3.5 ${steadfastBusyId === o.id ? 'animate-spin' : ''}`} />
+                            </button>
+                          ) : o.order_status !== 'cancelled' ? (
+                            <button
+                              type="button"
+                              disabled={steadfastBusyId === o.id}
+                              onClick={() => handleSendToSteadfast(o.id)}
+                              className={`h-7 px-2 rounded-md text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer disabled:opacity-40 transition-colors ${
+                                o.steadfast_submission_status === 'failed'
+                                  ? 'bg-amber-600 hover:bg-amber-700 text-white'
+                                  : 'border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-800 dark:text-zinc-200'
+                              }`}
+                              title={
+                                o.steadfast_submission_status === 'failed'
+                                  ? `Retry Steadfast (${o.steadfast_error_message || 'Previous attempt failed'})`
+                                  : 'Send to Steadfast Courier'
+                              }
+                            >
+                              {o.steadfast_submission_status === 'failed' ? (
+                                <RotateCcw className="w-3 h-3" />
+                              ) : (
+                                <Send className="w-3 h-3" />
+                              )}
+                              <span>
+                                {steadfastBusyId === o.id
+                                  ? '...'
+                                  : o.steadfast_submission_status === 'failed'
+                                  ? 'Retry'
+                                  : 'Steadfast'}
+                              </span>
+                            </button>
+                          ) : null}
                           <button
                             onClick={() => handleSelectOrder(o.id)}
                             className="p-1.5 rounded-md text-zinc-500 hover:text-zinc-950 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:text-white dark:hover:bg-zinc-800 transition-colors cursor-pointer"
@@ -550,11 +740,20 @@ export const OrderManager: React.FC<OrderManagerProps> = ({ csrfToken }) => {
                 <div>
                   <div className="flex items-center gap-2">
                     <span className="text-[11px] font-medium text-zinc-400 dark:text-zinc-500">
-                      {split.isBooking ? 'Pre-Order Booking Details & Verification' : 'Order Details & Verification'}
+                      {split.isFullPayment
+                        ? '100% Full Payment Details & Verification'
+                        : split.isBooking
+                        ? 'Pre-Order Booking Details & Verification'
+                        : 'Order Details & Verification'}
                     </span>
                     {split.isBooking && (
                       <span className="px-1.5 py-0.5 text-[10px] font-mono font-bold uppercase tracking-wider rounded bg-[#E10600] text-white">
                         BOOKING
+                      </span>
+                    )}
+                    {split.isFullPayment && (
+                      <span className="px-1.5 py-0.5 text-[10px] font-mono font-bold uppercase tracking-wider rounded bg-emerald-600 text-white">
+                        100% PAID
                       </span>
                     )}
                   </div>
@@ -607,7 +806,9 @@ export const OrderManager: React.FC<OrderManagerProps> = ({ csrfToken }) => {
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
                       <p className="text-[11px] font-medium text-zinc-400 dark:text-zinc-500 uppercase tracking-wider">
-                        {split.isBooking
+                        {split.isFullPayment
+                          ? `100% Full Payment Proof (৳${split.advance.toLocaleString()})`
+                          : split.isBooking
                           ? `Booking Advance Proof (${split.advPct}% · ৳${split.advance.toLocaleString()})`
                           : `Delivery Advance Proof (৳${split.advance.toLocaleString()} · ${formatZoneLabel(selectedOrder.city_zone)})`}
                       </p>
@@ -628,7 +829,11 @@ export const OrderManager: React.FC<OrderManagerProps> = ({ csrfToken }) => {
                         <Clock className="w-3.5 h-3.5" />
                       )}
                       <span>
-                        {split.isBooking && vInfo.tone === 'verified' ? 'Advance Paid' : vInfo.label}
+                        {split.isFullPayment && vInfo.tone === 'verified'
+                          ? 'Paid 100%'
+                          : split.isBooking && vInfo.tone === 'verified'
+                          ? 'Advance Paid'
+                          : vInfo.label}
                       </span>
                     </span>
                   </div>
@@ -784,6 +989,99 @@ export const OrderManager: React.FC<OrderManagerProps> = ({ csrfToken }) => {
                   </select>
                 </div>
 
+                {/* Steadfast Courier Dispatch & Tracking Card */}
+                <div className="bg-zinc-50 dark:bg-zinc-900/50 p-4 rounded-lg border border-zinc-200/80 dark:border-zinc-800 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Truck className="w-4 h-4 text-zinc-500 dark:text-zinc-400" />
+                      <span className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
+                        Steadfast Courier Dispatch
+                      </span>
+                    </div>
+                    {selectedOrder.steadfast_submission_status === 'submitted' &&
+                    selectedOrder.steadfast_consignment_id ? (
+                      <span
+                        className={`inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-medium border rounded-md ${getCourierStatusTone(
+                          selectedOrder.steadfast_courier_status
+                        )}`}
+                      >
+                        {formatCourierStatusLabel(selectedOrder.steadfast_courier_status)}
+                      </span>
+                    ) : selectedOrder.steadfast_submission_status === 'failed' ? (
+                      <span className="inline-flex items-center px-2 py-0.5 text-[11px] font-medium border rounded-md bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-900/60">
+                        Previous Submission Failed
+                      </span>
+                    ) : (
+                      <span className="text-[11px] text-zinc-400 dark:text-zinc-500">
+                        Not yet dispatched
+                      </span>
+                    )}
+                  </div>
+
+                  {selectedOrder.steadfast_submission_status === 'submitted' &&
+                  selectedOrder.steadfast_consignment_id ? (
+                    <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-zinc-200/70 dark:border-zinc-800 text-xs">
+                      <div className="space-y-0.5 font-mono">
+                        <p className="text-zinc-800 dark:text-zinc-200">
+                          Consignment ID: <strong>{selectedOrder.steadfast_consignment_id}</strong>
+                        </p>
+                        <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                          Tracking Code: {selectedOrder.steadfast_tracking_code || '—'} · Last Synced:{' '}
+                          {selectedOrder.steadfast_last_tracked_at || selectedOrder.steadfast_submitted_at || '—'}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={steadfastBusyId === selectedOrder.id}
+                        onClick={() => handleRefreshSteadfastStatus(selectedOrder.id)}
+                        className="h-8 px-3 rounded-md border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-45"
+                      >
+                        <RefreshCw
+                          className={`w-3.5 h-3.5 ${steadfastBusyId === selectedOrder.id ? 'animate-spin' : ''}`}
+                        />
+                        <span>Refresh Tracking</span>
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-zinc-200/70 dark:border-zinc-800">
+                      <div className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                        {selectedOrder.steadfast_error_message ? (
+                          <span className="text-rose-600 dark:text-rose-400 font-medium">
+                            Last Error: {selectedOrder.steadfast_error_message}
+                          </span>
+                        ) : (
+                          <span>
+                            Ready to book consignment with COD amount ৳ {split.remaining.toLocaleString()}.
+                          </span>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        disabled={steadfastBusyId === selectedOrder.id || selectedOrder.order_status === 'cancelled'}
+                        onClick={() => handleSendToSteadfast(selectedOrder.id)}
+                        className={`h-8 px-3 rounded-md text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-45 transition-colors ${
+                          selectedOrder.steadfast_submission_status === 'failed'
+                            ? 'bg-amber-600 hover:bg-amber-700 text-white'
+                            : 'bg-zinc-950 hover:bg-zinc-800 dark:bg-zinc-100 dark:hover:bg-white text-white dark:text-zinc-950'
+                        }`}
+                      >
+                        {selectedOrder.steadfast_submission_status === 'failed' ? (
+                          <RotateCcw className="w-3.5 h-3.5" />
+                        ) : (
+                          <Send className="w-3.5 h-3.5" />
+                        )}
+                        <span>
+                          {steadfastBusyId === selectedOrder.id
+                            ? 'Submitting...'
+                            : selectedOrder.steadfast_submission_status === 'failed'
+                            ? 'Retry Send to Steadfast'
+                            : 'Send to Steadfast'}
+                        </span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+
                 {/* Items List */}
                 <div>
                   <h4 className="text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-2.5">
@@ -817,7 +1115,7 @@ export const OrderManager: React.FC<OrderManagerProps> = ({ csrfToken }) => {
                     <span>{split.isBooking ? 'Original Product Price' : 'Subtotal'}</span>
                     <span className="font-mono tabular-nums">৳ {Number(selectedOrder.subtotal || 0).toLocaleString()}</span>
                   </div>
-                  {!split.isBooking && (
+                  {(!split.isBooking || Number(selectedOrder.delivery_fee || 0) > 0) && (
                     <div className="flex justify-between text-zinc-500 dark:text-zinc-400">
                       <span>Delivery Fee</span>
                       <span className="font-mono tabular-nums">৳ {Number(selectedOrder.delivery_fee || 0).toLocaleString()}</span>
@@ -830,19 +1128,27 @@ export const OrderManager: React.FC<OrderManagerProps> = ({ csrfToken }) => {
                     </div>
                   )}
                   <div className="flex justify-between text-zinc-900 dark:text-zinc-100 font-semibold pt-1.5 border-t border-zinc-200/70 dark:border-zinc-800">
-                    <span>{split.isBooking ? 'Total Product Amount' : 'Total Order Value'}</span>
+                    <span>{split.isBooking ? 'Total Booking Value' : 'Total Order Value'}</span>
                     <span className="font-mono tabular-nums">৳ {split.total.toLocaleString()}</span>
                   </div>
                   <div className="flex justify-between text-rose-600 dark:text-rose-400 font-medium">
                     <span>
-                      {split.isBooking
+                      {split.isFullPayment
+                        ? `100% Full Payment (${formatAdvancePaymentMethod(selectedOrder.payment_method)})`
+                        : split.isBooking
                         ? `Booking Advance (${split.advPct}% · ${formatAdvancePaymentMethod(selectedOrder.payment_method)})`
                         : `Advance Amount (${formatAdvancePaymentMethod(selectedOrder.payment_method)})`}
                     </span>
                     <span className="font-mono tabular-nums">-৳ {split.advance.toLocaleString()}</span>
                   </div>
                   <div className="flex justify-between text-sm font-semibold text-zinc-950 dark:text-zinc-100 pt-2.5 border-t border-zinc-200/80 dark:border-zinc-800">
-                    <span>{split.isBooking ? 'Remaining Balance' : 'Remaining COD Amount'}</span>
+                    <span>
+                      {split.isFullPayment
+                        ? 'Due on Delivery'
+                        : split.isBooking
+                        ? 'Remaining Balance'
+                        : 'Remaining COD Amount'}
+                    </span>
                     <span className="font-mono text-base tabular-nums">
                       ৳ {split.remaining.toLocaleString()}
                     </span>
@@ -885,7 +1191,11 @@ export const OrderManager: React.FC<OrderManagerProps> = ({ csrfToken }) => {
                 </div>
                 <div className="text-right">
                   <span className="text-[10px] font-mono font-semibold uppercase bg-zinc-100 text-zinc-800 px-2 py-1 rounded">
-                    {split.isBooking ? 'BOOKING INVOICE' : 'INVOICE'}
+                    {split.isFullPayment
+                      ? '100% PAID INVOICE'
+                      : split.isBooking
+                      ? 'BOOKING INVOICE'
+                      : 'INVOICE'}
                   </span>
                   <p className="font-mono text-sm font-bold mt-1.5 text-zinc-950">
                     {printableOrder.order_number}
@@ -916,7 +1226,7 @@ export const OrderManager: React.FC<OrderManagerProps> = ({ csrfToken }) => {
                     </p>
                   )}
                   <p className="font-medium text-zinc-800 mt-0.5">
-                    Advance: {vInfo.label}
+                    Payment: {vInfo.label}
                   </p>
                   <p className="text-emerald-700 font-medium capitalize mt-0.5">
                     Order: {printableOrder.order_status}
@@ -956,7 +1266,7 @@ export const OrderManager: React.FC<OrderManagerProps> = ({ csrfToken }) => {
                   <span>{split.isBooking ? 'Original Product Price' : 'Subtotal'}</span>
                   <span className="font-mono tabular-nums">৳ {Number(printableOrder.subtotal || 0).toLocaleString()}</span>
                 </div>
-                {!split.isBooking && (
+                {(!split.isBooking || Number(printableOrder.delivery_fee || 0) > 0) && (
                   <div className="flex justify-between text-zinc-600">
                     <span>Delivery Fee</span>
                     <span className="font-mono tabular-nums">৳ {Number(printableOrder.delivery_fee || 0).toLocaleString()}</span>
@@ -969,19 +1279,27 @@ export const OrderManager: React.FC<OrderManagerProps> = ({ csrfToken }) => {
                   </div>
                 )}
                 <div className="flex justify-between text-zinc-900 font-semibold pt-1.5 border-t border-zinc-200">
-                  <span>{split.isBooking ? 'Total Product Amount' : 'Total Order Amount'}</span>
+                  <span>{split.isBooking ? 'Total Booking Amount' : 'Total Order Amount'}</span>
                   <span className="font-mono tabular-nums">৳ {split.total.toLocaleString()}</span>
                 </div>
                 <div className="flex justify-between text-rose-700 font-medium">
                   <span>
-                    {split.isBooking
+                    {split.isFullPayment
+                      ? `100% Full Payment (${vInfo.tone === 'verified' ? 'Paid 100%' : vInfo.label})`
+                      : split.isBooking
                       ? `Booking Advance (${split.advPct}% · ${vInfo.tone === 'verified' ? 'Advance Paid' : vInfo.label})`
                       : `Advance Payment (${vInfo.label})`}
                   </span>
                   <span className="font-mono tabular-nums">-৳ {split.advance.toLocaleString()}</span>
                 </div>
                 <div className="flex justify-between font-bold text-sm text-zinc-950 pt-2 border-t border-zinc-300">
-                  <span>{split.isBooking ? 'Remaining Balance' : 'Remaining Cash on Delivery'}</span>
+                  <span>
+                    {split.isFullPayment
+                      ? 'Due on Delivery'
+                      : split.isBooking
+                      ? 'Remaining Balance'
+                      : 'Remaining Cash on Delivery'}
+                  </span>
                   <span className="font-mono tabular-nums">৳ {split.remaining.toLocaleString()}</span>
                 </div>
               </div>
