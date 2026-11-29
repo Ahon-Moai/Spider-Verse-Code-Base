@@ -14,15 +14,21 @@ $db = Database::getConnection();
 $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 
 function normalizeOrderPaymentFields(array $row): array {
+    $orderType = (($row['order_type'] ?? 'standard') === 'booking') ? 'booking' : 'standard';
     $total = (float)($row['total_amount'] ?? 0);
-    $advance = isset($row['advance_amount']) ? (float)$row['advance_amount'] : 250.00;
-    if ($advance <= 0) {
-        $advance = 250.00;
-    }
-    $remaining = isset($row['remaining_cod_amount']) && (float)$row['remaining_cod_amount'] >= 0
-        ? (float)$row['remaining_cod_amount']
+    $deliveryFee = (float)($row['delivery_fee'] ?? 0);
+    $advPct = $orderType === 'booking'
+        ? (isset($row['advance_percentage']) && (float)$row['advance_percentage'] > 0 ? (float)$row['advance_percentage'] : 30.0)
+        : 0.0;
+    $advance = isset($row['advance_amount']) && $row['advance_amount'] !== null
+        ? max(0.00, (float)$row['advance_amount'])
+        : ($orderType === 'booking' ? round($total * 0.30, 2) : max(0.00, $deliveryFee));
+    $remaining = isset($row['remaining_cod_amount']) && $row['remaining_cod_amount'] !== null
+        ? max(0.00, (float)$row['remaining_cod_amount'])
         : max(0.00, $total - $advance);
 
+    $row['order_type'] = $orderType;
+    $row['advance_percentage'] = $advPct;
     $row['advance_amount'] = $advance;
     $row['remaining_cod_amount'] = $remaining;
     $row['payment_verification_status'] = $row['payment_verification_status'] ?: 'pending_verification';
@@ -33,6 +39,7 @@ if ($method === 'GET') {
     $id = $_GET['id'] ?? null;
     $statusFilter = $_GET['status'] ?? null;
     $verificationFilter = $_GET['verification_status'] ?? null;
+    $orderTypeFilter = $_GET['order_type'] ?? null;
     $search = $_GET['search'] ?? null;
 
     if ($id) {
@@ -69,6 +76,14 @@ if ($method === 'GET') {
             if (in_array($verificationFilter, $allowedVerification, true)) {
                 $where[] = "COALESCE(payment_verification_status, 'pending_verification') = ?";
                 $params[] = $verificationFilter;
+            }
+        }
+
+        if ($orderTypeFilter) {
+            $allowedTypes = ['standard', 'booking'];
+            if (in_array($orderTypeFilter, $allowedTypes, true)) {
+                $where[] = "COALESCE(order_type, 'standard') = ?";
+                $params[] = $orderTypeFilter;
             }
         }
 
@@ -173,9 +188,15 @@ if ($method === 'GET') {
         $verifiedAtClause = "";
         $verificationParams = [];
 
+        $isBookingOrder = (($order['order_type'] ?? 'standard') === 'booking');
+
         if ($newVerificationStatus !== null) {
             if ($newVerificationStatus === 'verified') {
-                $verifiedAtClause = ", payment_verification_status = ?, payment_verified_at = CURRENT_TIMESTAMP, payment_verified_by = ?, payment_rejection_reason = NULL";
+                if ($isBookingOrder && $newPaymentStatus === null) {
+                    $verifiedAtClause = ", payment_verification_status = ?, payment_verified_at = CURRENT_TIMESTAMP, payment_verified_by = ?, payment_rejection_reason = NULL, payment_status = 'paid'";
+                } else {
+                    $verifiedAtClause = ", payment_verification_status = ?, payment_verified_at = CURRENT_TIMESTAMP, payment_verified_by = ?, payment_rejection_reason = NULL";
+                }
                 $verificationParams = ['verified', $admin['username']];
             } elseif ($newVerificationStatus === 'rejected') {
                 $verifiedAtClause = ", payment_verification_status = ?, payment_verified_at = CURRENT_TIMESTAMP, payment_verified_by = ?, payment_rejection_reason = ?, payment_status = 'unpaid'";
@@ -203,11 +224,16 @@ if ($method === 'GET') {
 
         // Insert history & audit record if payment verification changed
         if ($newVerificationStatus && $newVerificationStatus !== $oldVerificationStatus) {
+            $advVal = isset($order['advance_amount']) && $order['advance_amount'] !== null
+                ? (float)$order['advance_amount']
+                : ($isBookingOrder ? round((float)$order['total_amount'] * 0.30, 2) : (float)($order['delivery_fee'] ?? 0));
+            $advLabel = '৳' . number_format($advVal, 0);
+            $prefix = $isBookingOrder ? 'Booking 30% advance payment' : 'Advance payment';
             $vNote = $newVerificationStatus === 'verified'
-                ? "Advance payment (৳250) manually verified by {$admin['username']}"
+                ? "{$prefix} ({$advLabel}) manually verified by {$admin['username']}"
                 : ($newVerificationStatus === 'rejected'
-                    ? "Advance payment rejected by {$admin['username']}: {$rejectionReason}"
-                    : "Advance payment reset to Pending Verification by {$admin['username']}");
+                    ? "{$prefix} rejected by {$admin['username']}: {$rejectionReason}"
+                    : "{$prefix} reset to Pending Verification by {$admin['username']}");
 
             $histV = $db->prepare("INSERT INTO order_status_history (order_id, old_status, new_status, note, changed_by) VALUES (?, ?, ?, ?, ?)");
             $histV->execute([$order['id'], $oldVerificationStatus, $newVerificationStatus, $vNote, $admin['username']]);

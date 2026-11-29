@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import { FragranceProduct, Collection, DecantSize } from '../types';
 import { fetchCollectionBySlug, fetchPublicProducts } from '../services/api';
+import { BOOKING_ADVANCE_PERCENTAGE, isProductBookable } from '../utils/advancePayment';
 
 const getScaleSpecLabel = (sizeStr: string): string => {
   const s = sizeStr.toLowerCase();
@@ -33,6 +34,7 @@ const CollectionProductCard: React.FC<{
 }> = ({ product, onNavigateToProduct, onAddToCart }) => {
   const defaultSize = product.sizes?.[0] || { size: '1:43 Display', price: product.startingPrice };
   const [selectedSize, setSelectedSize] = useState<DecantSize>(defaultSize);
+  const bookable = isProductBookable(product);
 
   return (
     <div
@@ -50,18 +52,26 @@ const CollectionProductCard: React.FC<{
             referrerPolicy="no-referrer"
           />
 
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              onAddToCart(product, selectedSize.size, selectedSize.price, 1);
-            }}
-            className="absolute bottom-2 right-2 sm:bottom-2.5 sm:right-2.5 bg-[#08090B] hover:bg-[#E10600] text-white p-2 opacity-90 sm:opacity-0 group-hover:opacity-100 transition-all duration-200 cursor-pointer"
-            aria-label={`Quick add ${selectedSize.size} ${product.name}`}
-            title={`Quick add ${selectedSize.size}`}
-          >
-            <Plus className="w-3.5 h-3.5" />
-          </button>
+          {bookable && (
+            <span className="absolute top-2 left-2 z-10 bg-[#E10600] text-white font-mono text-[9px] font-bold uppercase tracking-wider px-2 py-0.5">
+              Pre-Order · {BOOKING_ADVANCE_PERCENTAGE}% Adv
+            </span>
+          )}
+
+          {!bookable && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onAddToCart(product, selectedSize.size, selectedSize.price, 1);
+              }}
+              className="absolute bottom-2 right-2 sm:bottom-2.5 sm:right-2.5 bg-[#08090B] hover:bg-[#E10600] text-white p-2 opacity-90 sm:opacity-0 group-hover:opacity-100 transition-all duration-200 cursor-pointer"
+              aria-label={`Quick add ${selectedSize.size} ${product.name}`}
+              title={`Quick add ${selectedSize.size}`}
+            >
+              <Plus className="w-3.5 h-3.5" />
+            </button>
+          )}
         </div>
 
         <div className="px-0 pt-2.5 pb-1.5 sm:p-4 sm:pb-2 space-y-1">
@@ -111,16 +121,28 @@ const CollectionProductCard: React.FC<{
           </div>
         )}
 
-        <button
-          type="button"
-          onClick={() => onAddToCart(product, selectedSize.size, selectedSize.price, 1)}
-          className="btn-f1 w-full bg-[#E10600] hover:bg-[#ff1e18] text-white py-2 sm:py-2.5 font-display text-xs sm:text-sm font-bold uppercase tracking-[0.08em] flex items-center justify-center transition-colors cursor-pointer"
-        >
-          <span className="btn-f1-inner">
-            <ShoppingBag className="w-3.5 h-3.5" />
-            <span>Add To Bag</span>
-          </span>
-        </button>
+        {bookable ? (
+          <button
+            type="button"
+            onClick={() => onNavigateToProduct(product)}
+            className="btn-f1 w-full bg-[#E10600] hover:bg-[#ff1e18] text-white py-2 sm:py-2.5 font-display text-xs sm:text-sm font-bold uppercase tracking-[0.08em] flex items-center justify-center transition-colors cursor-pointer"
+          >
+            <span className="btn-f1-inner">
+              <span>Book Now</span>
+            </span>
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={() => onAddToCart(product, selectedSize.size, selectedSize.price, 1)}
+            className="btn-f1 w-full bg-[#E10600] hover:bg-[#ff1e18] text-white py-2 sm:py-2.5 font-display text-xs sm:text-sm font-bold uppercase tracking-[0.08em] flex items-center justify-center transition-colors cursor-pointer"
+          >
+            <span className="btn-f1-inner">
+              <ShoppingBag className="w-3.5 h-3.5" />
+              <span>Add To Bag</span>
+            </span>
+          </button>
+        )}
       </div>
     </div>
   );

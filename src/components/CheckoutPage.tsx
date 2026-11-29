@@ -1,11 +1,11 @@
 import React, { useState, useEffect, useRef } from 'react';
 import {
+  AlertCircle,
   ArrowLeft,
   ArrowRight,
   Check,
   ChevronRight,
   Loader2,
-  Phone,
   ShieldCheck,
   ShoppingBag,
   Tag,
@@ -27,7 +27,6 @@ import {
   getShippingConfig,
 } from '../utils/checkout';
 import {
-  REQUIRED_ADVANCE_AMOUNT,
   computeAdvanceSplit,
   generateIdempotencyKey,
   isValidBangladeshMobile,
@@ -50,9 +49,11 @@ interface CheckoutPageProps {
 interface FieldErrors {
   customerName?: string;
   customerPhone?: string;
-  whatsappNumber?: string;
   streetAddress?: string;
 }
+
+const DEFAULT_CHECKOUT_NOTE =
+  'Please make sure your Phone / WhatsApp number is active so our team can contact you for order verification and delivery.';
 
 export const CheckoutPage: React.FC<CheckoutPageProps> = ({
   items,
@@ -71,7 +72,6 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
 
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
-  const [whatsappNumber, setWhatsappNumber] = useState('');
   const [streetAddress, setStreetAddress] = useState('');
   const [deliveryInstructions, setDeliveryInstructions] = useState('');
 
@@ -153,7 +153,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
 
   // Immediate delivery charge calculation for instant feedback when switching locations
   const deliveryFee =
-    subtotal >= effectiveThreshold
+    effectiveThreshold > 0 && subtotal >= effectiveThreshold
       ? 0
       : cityZone === 'outside_dhaka'
       ? effectiveFeeOutside
@@ -161,7 +161,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
 
   const discount = quote ? quote.discount : 0;
   const totalPayable = Math.max(0, subtotal - discount) + deliveryFee;
-  const { advanceAmount, remainingCodAmount } = computeAdvanceSplit(totalPayable);
+  const { advanceAmount, remainingCodAmount } = computeAdvanceSplit(totalPayable, deliveryFee);
   const totalUnits = items.reduce((sum, it) => sum + it.quantity, 0);
 
   const handleApplyCoupon = async () => {
@@ -228,11 +228,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
     }
 
     if (!customerPhone.trim() || !isValidBangladeshMobile(customerPhone)) {
-      errors.customerPhone = 'Please enter a valid 11-digit Bangladeshi phone number (e.g. 01700000000).';
-    }
-
-    if (whatsappNumber.trim() && !isValidBangladeshMobile(whatsappNumber)) {
-      errors.whatsappNumber = 'Please enter a valid 11-digit Bangladeshi WhatsApp number.';
+      errors.customerPhone = 'Please enter a valid 11-digit Bangladeshi phone / WhatsApp number (e.g. 01700000000).';
     }
 
     if (!streetAddress.trim() || streetAddress.trim().length < 5) {
@@ -242,10 +238,10 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
     return errors;
   };
 
-  // Step 1 submit -> validate details, check live stock, and open Step 2 Advance Payment modal
+  // Step 1 submit -> validate details, check live stock, and either open Advance Payment modal or submit COD when advance is 0
   const handleProceedToPayment = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (checkingQuote || paymentSubmitting) return;
+    if (checkingQuote || paymentSubmitting || submittingLockRef.current) return;
 
     setSubmitError(null);
     setPaymentSubmitError(null);
@@ -290,10 +286,61 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
         }
       }
 
-      setIsPaymentModalOpen(true);
+      const effectiveAdvance = latestQuote
+        ? Math.max(0, Number(latestQuote.advance_amount ?? latestQuote.delivery_fee ?? 0))
+        : advanceAmount;
+
+      if (effectiveAdvance > 0) {
+        setIsPaymentModalOpen(true);
+        return;
+      }
+
+      // Zero advance required (e.g. free shipping threshold met or location fee set to 0) -> place direct COD order
+      submittingLockRef.current = true;
+      setPaymentSubmitting(true);
+      try {
+        const formattedAddress = deliveryInstructions.trim()
+          ? `${streetAddress.trim()} (Note: ${deliveryInstructions.trim()})`
+          : streetAddress.trim();
+
+        const result = await submitOrder({
+          customer_name: customerName.trim(),
+          customer_phone: customerPhone.trim(),
+          shipping_address: formattedAddress,
+          city_zone: cityZone,
+          payment_method: 'cod',
+          idempotency_key: idempotencyKeyRef.current,
+          coupon_code:
+            latestQuote && appliedCoupon && !latestQuote.coupon_applied
+              ? undefined
+              : appliedCoupon || undefined,
+          items: cartPayloadItems,
+        });
+
+        if (result.success && result.data) {
+          onOrderSuccess(result.data as CompletedOrderData);
+        } else {
+          if (result?.status === 400 || result?.status === 409) {
+            idempotencyKeyRef.current = generateIdempotencyKey();
+          }
+          setSubmitError(
+            getErrorMessage(
+              result?.error || result,
+              'Could not submit order. Please try again.'
+            )
+          );
+        }
+      } finally {
+        setPaymentSubmitting(false);
+        submittingLockRef.current = false;
+      }
     } catch {
-      // Allow opening payment step even if quote endpoint is temporarily slow; final server submit validates all totals
-      setIsPaymentModalOpen(true);
+      if (advanceAmount > 0) {
+        // Allow opening payment step even if quote endpoint is temporarily slow; final server submit validates all totals
+        setIsPaymentModalOpen(true);
+      } else {
+        setSubmitError('Connection error while submitting order. Please try again.');
+      }
     } finally {
       setCheckingQuote(false);
     }
@@ -338,7 +385,6 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
       const result = await submitOrder({
         customer_name: customerName.trim(),
         customer_phone: customerPhone.trim(),
-        whatsapp_number: whatsappNumber.trim() || undefined,
         shipping_address: formattedAddress,
         city_zone: cityZone,
         payment_method: payload.paymentMethod,
@@ -382,6 +428,12 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
     'w-full bg-[#F4F2EE] border px-3.5 py-2.5 text-sm text-[#08090B] placeholder:text-zinc-400 focus:outline-none transition-colors';
 
   const selectedLocationLabel = formatZoneLabel(cityZone);
+  const hasCustomCheckoutNote =
+    storeSettings &&
+    Object.prototype.hasOwnProperty.call(storeSettings, 'checkout_note');
+  const checkoutNoteText = (
+    hasCustomCheckoutNote ? String(storeSettings.checkout_note ?? '') : DEFAULT_CHECKOUT_NOTE
+  ).trim();
 
   return (
     <div className="bg-[#F4F2EE] text-[#08090B] min-h-screen selection:bg-[#E10600] selection:text-white">
@@ -505,18 +557,21 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
                   )}
                 </div>
 
-                <div className="space-y-1.5" id="field-customerPhone">
+                <div className="sm:col-span-2 space-y-1.5" id="field-customerPhone">
                   <label
                     htmlFor="checkout-phone"
                     className="block font-mono text-[10px] uppercase tracking-[0.16em] text-zinc-700 font-semibold"
                   >
-                    Phone Number *
+                    Phone Number / WhatsApp Number *
                   </label>
                   <div className="relative">
-                    <Phone
+                    <svg
                       aria-hidden="true"
-                      className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-500"
-                    />
+                      viewBox="0 0 24 24"
+                      className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-[#25D366] fill-current"
+                    >
+                      <path d="M12.031 2C6.486 2 2 6.486 2 12.031c0 1.771.463 3.498 1.342 5.02L2.05 21.848l4.918-1.29a9.98 9.98 0 0 0 5.063 1.372h.004c5.544 0 10.03-4.486 10.03-10.031C22.065 6.486 17.579 2 12.031 2zm5.847 14.252c-.245.69-1.434 1.318-1.992 1.402-.507.077-1.15.109-1.855-.117-.428-.136-.978-.318-1.685-.622-2.966-1.281-4.904-4.267-5.052-4.464-.148-.197-1.208-1.607-1.208-3.066 0-1.458.764-2.176 1.036-2.472.271-.296.592-.37.789-.37.197 0 .394.002.567.01.182.009.426-.069.666.508.246.591.838 2.043.912 2.191.074.148.123.32.025.518-.099.197-.148.32-.296.493-.148.173-.312.386-.444.518-.148.148-.302.309-.13.605.173.296.767 1.266 1.648 2.051 1.132 1.01 2.087 1.323 2.383 1.471.296.148.468.123.64-.074.173-.197.74-.862.937-1.158.197-.296.394-.247.666-.148.271.099 1.726.814 2.022.962.296.148.493.222.567.345.074.123.074.714-.171 1.405z" />
+                    </svg>
                     <input
                       id="checkout-phone"
                       type="tel"
@@ -532,8 +587,8 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
                           }));
                         }
                       }}
-                      placeholder="01700000000"
-                      className={`${inputBaseCls} pl-10 font-mono ${
+                      placeholder="Phone Number / WhatsApp Number (e.g. 01700000000)"
+                      className={`${inputBaseCls} pl-10 font-mono placeholder:font-sans ${
                         fieldErrors.customerPhone
                           ? 'border-[#E10600] focus:border-[#E10600]'
                           : 'border-zinc-300 focus:border-[#08090B]'
@@ -547,49 +602,12 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
                   )}
                 </div>
 
-                <div className="space-y-1.5" id="field-whatsappNumber">
-                  <label
-                    htmlFor="checkout-whatsapp"
-                    className="block font-mono text-[10px] uppercase tracking-[0.16em] text-zinc-700 font-semibold"
-                  >
-                    WhatsApp Number (Optional)
-                  </label>
-                  <div className="relative">
-                    <svg
-                      aria-hidden="true"
-                      viewBox="0 0 24 24"
-                      className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-[#25D366] fill-current"
-                    >
-                      <path d="M12.031 2C6.486 2 2 6.486 2 12.031c0 1.771.463 3.498 1.342 5.02L2.05 21.848l4.918-1.29a9.98 9.98 0 0 0 5.063 1.372h.004c5.544 0 10.03-4.486 10.03-10.031C22.065 6.486 17.579 2 12.031 2zm5.847 14.252c-.245.69-1.434 1.318-1.992 1.402-.507.077-1.15.109-1.855-.117-.428-.136-.978-.318-1.685-.622-2.966-1.281-4.904-4.267-5.052-4.464-.148-.197-1.208-1.607-1.208-3.066 0-1.458.764-2.176 1.036-2.472.271-.296.592-.37.789-.37.197 0 .394.002.567.01.182.009.426-.069.666.508.246.591.838 2.043.912 2.191.074.148.123.32.025.518-.099.197-.148.32-.296.493-.148.173-.312.386-.444.518-.148.148-.302.309-.13.605.173.296.767 1.266 1.648 2.051 1.132 1.01 2.087 1.323 2.383 1.471.296.148.468.123.64-.074.173-.197.74-.862.937-1.158.197-.296.394-.247.666-.148.271.099 1.726.814 2.022.962.296.148.493.222.567.345.074.123.074.714-.171 1.405z" />
-                    </svg>
-                    <input
-                      id="checkout-whatsapp"
-                      type="tel"
-                      autoComplete="tel"
-                      value={whatsappNumber}
-                      onChange={(e) => {
-                        setWhatsappNumber(e.target.value);
-                        if (fieldErrors.whatsappNumber) {
-                          setFieldErrors((prev) => ({
-                            ...prev,
-                            whatsappNumber: undefined,
-                          }));
-                        }
-                      }}
-                      placeholder="WhatsApp number (e.g. 01700000000)"
-                      className={`${inputBaseCls} pl-10 font-mono ${
-                        fieldErrors.whatsappNumber
-                          ? 'border-[#E10600] focus:border-[#E10600]'
-                          : 'border-zinc-300 focus:border-[#08090B]'
-                      }`}
-                    />
+                {checkoutNoteText && (
+                  <div className="sm:col-span-2 bg-red-50/90 border border-[#E10600]/35 border-l-4 border-l-[#E10600] px-4 py-3 flex items-start gap-2.5 text-xs text-[#991B1B]">
+                    <AlertCircle className="w-4 h-4 text-[#E10600] shrink-0 mt-0.5" />
+                    <p className="leading-relaxed whitespace-pre-line">{checkoutNoteText}</p>
                   </div>
-                  {fieldErrors.whatsappNumber && (
-                    <p className="text-[11px] text-[#E10600] font-medium">
-                      {fieldErrors.whatsappNumber}
-                    </p>
-                  )}
-                </div>
+                )}
               </div>
             </section>
 
@@ -643,7 +661,9 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
                     </div>
                   </div>
                   <span className="font-mono text-xs sm:text-sm font-bold text-[#08090B] tabular-nums shrink-0">
-                    {subtotal >= effectiveThreshold
+                    {effectiveThreshold > 0 && subtotal >= effectiveThreshold
+                      ? 'FREE'
+                      : effectiveFeeOutside === 0
                       ? 'FREE'
                       : `${currencySymbol} ${effectiveFeeOutside}`}
                   </span>
@@ -682,7 +702,9 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
                     </div>
                   </div>
                   <span className="font-mono text-xs sm:text-sm font-bold text-[#08090B] tabular-nums shrink-0">
-                    {subtotal >= effectiveThreshold
+                    {effectiveThreshold > 0 && subtotal >= effectiveThreshold
+                      ? 'FREE'
+                      : effectiveFeeInside === 0
                       ? 'FREE'
                       : `${currencySymbol} ${effectiveFeeInside}`}
                   </span>
@@ -743,14 +765,14 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
               </div>
             </section>
 
-            {/* Section 03 – Payment Terms (৳250 Advance + Remaining COD) */}
+            {/* Section 03 – Payment Terms (Location-Based Delivery Advance + Remaining COD) */}
             <section className="bg-white border border-zinc-300 p-6 sm:p-7 space-y-4">
               <div className="border-b border-zinc-200 pb-3 flex items-baseline justify-between">
                 <h2 className="font-display font-bold text-2xl uppercase text-[#08090B]">
                   03. Payment Terms
                 </h2>
                 <span className="font-mono text-[10px] uppercase tracking-wider text-[#E10600] font-semibold">
-                  Step 2 Next
+                  {advanceAmount > 0 ? 'Step 2 Next' : 'Cash on Delivery'}
                 </span>
               </div>
 
@@ -762,20 +784,39 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
                   >
                     <ShieldCheck className="w-3.5 h-3.5" />
                   </span>
-                  <div className="space-y-1">
-                    <p className="text-sm font-bold text-[#08090B]">
-                      {currencySymbol}
-                      {REQUIRED_ADVANCE_AMOUNT} Advance Payment + Cash on Delivery
-                    </p>
-                    <p className="text-xs text-zinc-600 leading-relaxed">
-                      A mandatory {currencySymbol}
-                      {REQUIRED_ADVANCE_AMOUNT} advance via bKash, Nagad, or City Bank transfer is required to confirm your order. The remaining{' '}
-                      <strong className="font-mono text-[#08090B] tabular-nums">
-                        {currencySymbol} {remainingCodAmount.toLocaleString()}
-                      </strong>{' '}
-                      is deducted automatically and paid on delivery.
-                    </p>
-                  </div>
+                  {advanceAmount > 0 ? (
+                    <div className="space-y-1">
+                      <p className="text-sm font-bold text-[#08090B]">
+                        {currencySymbol}
+                        {advanceAmount.toLocaleString()} Delivery Charge Advance ({selectedLocationLabel}) + Remaining COD
+                      </p>
+                      <p className="text-xs text-zinc-600 leading-relaxed">
+                        Based on your selected location ({selectedLocationLabel}), the delivery charge of{' '}
+                        <strong className="font-mono text-[#08090B] tabular-nums">
+                          {currencySymbol}
+                          {advanceAmount.toLocaleString()}
+                        </strong>{' '}
+                        must be paid in advance via bKash, Nagad, or City Bank transfer to confirm your order. The remaining{' '}
+                        <strong className="font-mono text-[#08090B] tabular-nums">
+                          {currencySymbol} {remainingCodAmount.toLocaleString()}
+                        </strong>{' '}
+                        is payable upon delivery.
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="space-y-1">
+                      <p className="text-sm font-bold text-[#08090B]">
+                        Cash on Delivery ({currencySymbol}0 Advance Required)
+                      </p>
+                      <p className="text-xs text-zinc-600 leading-relaxed">
+                        Delivery is free for this order, so no advance payment is required. Pay the full{' '}
+                        <strong className="font-mono text-[#08090B] tabular-nums">
+                          {currencySymbol} {totalPayable.toLocaleString()}
+                        </strong>{' '}
+                        upon delivery.
+                      </p>
+                    </div>
+                  )}
                 </div>
               </div>
             </section>
@@ -903,7 +944,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
                 )}
               </div>
 
-              {/* Totals with ৳250 Advance Deduction */}
+              {/* Totals with Location-Based Delivery Advance Deduction */}
               <div className="space-y-2.5 pt-4 border-t border-zinc-200 text-xs">
                 <div className="flex items-center justify-between text-zinc-600">
                   <span>Products Subtotal</span>
@@ -944,16 +985,18 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
                   </span>
                 </div>
 
-                <div className="flex items-center justify-between text-[#E10600] font-semibold">
-                  <span>Advance Payment Required</span>
-                  <span className="font-mono tabular-nums">
-                    -{currencySymbol} {advanceAmount.toLocaleString()}
-                  </span>
-                </div>
+                {advanceAmount > 0 && (
+                  <div className="flex items-center justify-between text-[#E10600] font-semibold">
+                    <span>Delivery Advance ({selectedLocationLabel})</span>
+                    <span className="font-mono tabular-nums">
+                      -{currencySymbol} {advanceAmount.toLocaleString()}
+                    </span>
+                  </div>
+                )}
 
                 <div className="flex items-baseline justify-between pt-3 border-t border-zinc-300">
                   <span className="font-mono text-xs font-bold uppercase tracking-wider text-[#08090B]">
-                    Remaining COD on Delivery
+                    {advanceAmount > 0 ? 'Remaining COD on Delivery' : 'Payable on Delivery'}
                   </span>
                   <span className="font-mono text-2xl font-bold text-[#08090B] tabular-nums">
                     {currencySymbol} {remainingCodAmount.toLocaleString()}
@@ -961,23 +1004,31 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
                 </div>
               </div>
 
-              {/* Proceed to Advance Payment Button */}
+              {/* Proceed to Advance Payment / Place Order Button */}
               <button
                 type="submit"
                 disabled={checkingQuote || paymentSubmitting}
                 className="btn-f1 w-full bg-[#E10600] hover:bg-[#ff1e18] text-white py-4 px-6 font-display text-base font-bold tracking-[0.08em] uppercase flex items-center justify-center transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
               >
                 <span className="btn-f1-inner">
-                  {checkingQuote ? (
+                  {checkingQuote || paymentSubmitting ? (
                     <>
                       <Loader2 className="w-4 h-4 animate-spin" />
-                      <span>Preparing Payment...</span>
+                      <span>{advanceAmount > 0 ? 'Preparing Payment...' : 'Placing Order...'}</span>
+                    </>
+                  ) : advanceAmount > 0 ? (
+                    <>
+                      <span>
+                        Proceed to Advance Payment · {currencySymbol}
+                        {advanceAmount.toLocaleString()}
+                      </span>
+                      <ArrowRight className="w-4 h-4" />
                     </>
                   ) : (
                     <>
                       <span>
-                        Proceed to Advance Payment · {currencySymbol}
-                        {REQUIRED_ADVANCE_AMOUNT}
+                        Place Order · {currencySymbol}
+                        {totalPayable.toLocaleString()}
                       </span>
                       <ArrowRight className="w-4 h-4" />
                     </>
@@ -993,10 +1044,12 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
       <AdvancePaymentModal
         isOpen={isPaymentModalOpen}
         currencySymbol={currencySymbol}
+        cityZoneLabel={selectedLocationLabel}
         subtotal={subtotal}
         deliveryFee={deliveryFee}
         discount={discount}
         totalAmount={totalPayable}
+        advanceAmount={advanceAmount}
         remainingCodAmount={remainingCodAmount}
         submitting={paymentSubmitting}
         submitError={paymentSubmitError}

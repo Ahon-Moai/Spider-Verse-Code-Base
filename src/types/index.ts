@@ -64,6 +64,8 @@ export interface FragranceProduct {
   shortDescription?: string;
   description?: string;
   inventoryQty?: number;
+  isBookable?: boolean;
+  is_bookable?: boolean | number;
 }
 
 export interface CartItem {
@@ -89,6 +91,8 @@ export type AdvancePaymentMethod = 'bkash' | 'nagad' | 'bank_transfer';
 export type PaymentVerificationStatus = 'pending_verification' | 'verified' | 'rejected';
 
 export interface OrderQuoteResponse {
+  order_type?: 'standard' | 'booking';
+  advance_percentage?: number;
   items: OrderQuoteItem[];
   subtotal: number;
   discount: number;
@@ -113,6 +117,8 @@ export interface OrderQuoteResponse {
 
 export interface CompletedOrderData {
   order_number: string;
+  order_type?: 'standard' | 'booking';
+  advance_percentage?: number;
   customer_name: string;
   customer_phone?: string;
   whatsapp_number?: string;
@@ -126,6 +132,7 @@ export interface CompletedOrderData {
   advance_amount?: number;
   remaining_cod_amount?: number;
   payment_method: string;
+  payment_status?: string;
   sender_number?: string;
   transaction_ref?: string;
   payment_note?: string;

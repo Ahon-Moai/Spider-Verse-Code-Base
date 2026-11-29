@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Plus, ChevronDown, ArrowRight } from 'lucide-react';
 import { FragranceProduct, DecantSize } from '../types';
+import { BOOKING_ADVANCE_PERCENTAGE, isProductBookable } from '../utils/advancePayment';
 
 interface NewArrivalsProps {
   products: FragranceProduct[];
@@ -33,6 +34,7 @@ const NewArrivalProductCard: React.FC<{
 }> = ({ product, onSelectProduct, onAddToCart }) => {
   const defaultSize = product.sizes?.[0] || { size: '1:43 Display', price: product.startingPrice };
   const [selectedSize, setSelectedSize] = useState<DecantSize>(defaultSize);
+  const bookable = isProductBookable(product);
 
   return (
     <div
@@ -51,19 +53,39 @@ const NewArrivalProductCard: React.FC<{
             loading="lazy"
           />
 
-          {/* Quick Add Button */}
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              onAddToCart(product, selectedSize.size, selectedSize.price);
-            }}
-            className="absolute bottom-2 right-2 sm:bottom-2.5 sm:right-2.5 bg-[#08090B] hover:bg-[#E10600] text-white p-2 sm:p-2.5 opacity-90 sm:opacity-0 group-hover:opacity-100 transition-all duration-200 shadow-md cursor-pointer"
-            aria-label={`Quick add ${selectedSize.size} ${product.name}`}
-            title={`Quick add ${selectedSize.size}`}
-          >
-            <Plus className="w-3.5 h-3.5" />
-          </button>
+          {bookable && (
+            <span className="absolute top-2 left-2 z-10 bg-[#E10600] text-white font-mono text-[9px] font-bold uppercase tracking-wider px-2 py-0.5">
+              Pre-Order · {BOOKING_ADVANCE_PERCENTAGE}% Adv
+            </span>
+          )}
+
+          {/* Quick Add / Book Now Button */}
+          {bookable ? (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onSelectProduct(product);
+              }}
+              className="absolute bottom-2 right-2 sm:bottom-2.5 sm:right-2.5 bg-[#E10600] hover:bg-[#ff1e18] text-white px-2.5 py-1.5 font-mono text-[10px] font-bold uppercase tracking-wider transition-all duration-200 shadow-md cursor-pointer"
+              aria-label={`Book now ${product.name}`}
+            >
+              Book Now
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onAddToCart(product, selectedSize.size, selectedSize.price);
+              }}
+              className="absolute bottom-2 right-2 sm:bottom-2.5 sm:right-2.5 bg-[#08090B] hover:bg-[#E10600] text-white p-2 sm:p-2.5 opacity-90 sm:opacity-0 group-hover:opacity-100 transition-all duration-200 shadow-md cursor-pointer"
+              aria-label={`Quick add ${selectedSize.size} ${product.name}`}
+              title={`Quick add ${selectedSize.size}`}
+            >
+              <Plus className="w-3.5 h-3.5" />
+            </button>
+          )}
 
           {/* Subtle Red Corner Indicator on Hover */}
           <div className="hidden sm:block absolute top-0 left-0 w-0 group-hover:w-full h-[2px] bg-[#E10600] transition-all duration-300" />

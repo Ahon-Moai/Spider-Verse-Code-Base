@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { FragranceProduct, DecantSize } from '../types';
 import { ShoppingBag, Eye, ChevronDown, ArrowRight } from 'lucide-react';
+import { BOOKING_ADVANCE_PERCENTAGE, isProductBookable } from '../utils/advancePayment';
 
 interface CustomProductSectionsProps {
   homepageData?: any;
@@ -27,6 +28,7 @@ const CustomProductCard: React.FC<{
 }> = ({ product, onSelectProduct, onAddToCart }) => {
   const defaultSize = product.sizes?.[0] || { size: '1:43 Display', price: product.startingPrice };
   const [selectedSize, setSelectedSize] = useState<DecantSize>(defaultSize);
+  const bookable = isProductBookable(product);
 
   return (
     <div className="group bg-transparent border-0 sm:bg-white sm:border sm:border-zinc-200/90 sm:hover:border-[#08090B] flex flex-col justify-between transition-all duration-200 sm:hover:-translate-y-0.5 sm:hover:shadow-[0_14px_30px_-10px_rgba(8,9,11,0.12)] relative h-full">
@@ -44,6 +46,12 @@ const CustomProductCard: React.FC<{
             loading="lazy"
             referrerPolicy="no-referrer"
           />
+
+          {bookable && (
+            <span className="absolute top-2 left-2 z-10 bg-[#E10600] text-white font-mono text-[9px] font-bold uppercase tracking-wider px-2 py-0.5">
+              Pre-Order · {BOOKING_ADVANCE_PERCENTAGE}% Adv
+            </span>
+          )}
 
           <div className="hidden sm:flex absolute inset-0 bg-[#08090B]/10 opacity-0 group-hover:opacity-100 transition-opacity items-center justify-center">
             <span className="bg-[#08090B] text-white text-[10px] font-mono tracking-[0.18em] uppercase px-3.5 py-2 flex items-center gap-1.5 shadow-lg">
@@ -116,17 +124,28 @@ const CustomProductCard: React.FC<{
           <span className="btn-f1-inner">Details</span>
         </button>
 
-        <button
-          type="button"
-          onClick={() => onAddToCart(product, selectedSize.size, selectedSize.price)}
-          className="btn-f1 bg-[#E10600] hover:bg-[#ff1e18] text-white px-3 sm:px-4 py-2 sm:py-2.5 transition-colors cursor-pointer shrink-0"
-          title={`Add ${selectedSize.size} to Bag`}
-          aria-label={`Add ${selectedSize.size} ${product.name} to bag`}
-        >
-          <span className="btn-f1-inner">
-            <ShoppingBag className="w-4 h-4" />
-          </span>
-        </button>
+        {bookable ? (
+          <button
+            type="button"
+            onClick={() => onSelectProduct(product)}
+            className="btn-f1 bg-[#E10600] hover:bg-[#ff1e18] text-white px-3 sm:px-4 py-2 sm:py-2.5 font-display text-xs sm:text-sm font-bold tracking-[0.06em] uppercase transition-colors cursor-pointer shrink-0"
+            title={`Book ${product.name}`}
+          >
+            <span className="btn-f1-inner">Book Now</span>
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={() => onAddToCart(product, selectedSize.size, selectedSize.price)}
+            className="btn-f1 bg-[#E10600] hover:bg-[#ff1e18] text-white px-3 sm:px-4 py-2 sm:py-2.5 transition-colors cursor-pointer shrink-0"
+            title={`Add ${selectedSize.size} to Bag`}
+            aria-label={`Add ${selectedSize.size} ${product.name} to bag`}
+          >
+            <span className="btn-f1-inner">
+              <ShoppingBag className="w-4 h-4" />
+            </span>
+          </button>
+        )}
       </div>
     </div>
   );

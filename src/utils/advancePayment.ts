@@ -1,7 +1,5 @@
 import { AdvancePaymentMethod, PaymentVerificationStatus } from '../types';
 
-export const REQUIRED_ADVANCE_AMOUNT = 250;
-
 export interface MobileFinancialServiceConfig {
   id: 'bkash' | 'nagad';
   label: string;
@@ -9,7 +7,6 @@ export interface MobileFinancialServiceConfig {
   recipientNumber: string;
   accentColor: string;
   badgeBg: string;
-  instructions: string[];
 }
 
 export const MFS_METHODS: Record<'bkash' | 'nagad', MobileFinancialServiceConfig> = {
@@ -20,15 +17,6 @@ export const MFS_METHODS: Record<'bkash' | 'nagad', MobileFinancialServiceConfig
     recipientNumber: '0189163720',
     accentColor: '#E2136E',
     badgeBg: 'bg-[#E2136E]',
-    instructions: [
-      'Open your bKash app.',
-      'Select Send Money.',
-      'Enter the recipient number shown above.',
-      'Send exactly ৳250.',
-      'Complete the transaction using your bKash account.',
-      'Return to this website.',
-      'Enter the Sender Number and Transaction ID below.',
-    ],
   },
   nagad: {
     id: 'nagad',
@@ -37,17 +25,25 @@ export const MFS_METHODS: Record<'bkash' | 'nagad', MobileFinancialServiceConfig
     recipientNumber: '01333247811',
     accentColor: '#F7941D',
     badgeBg: 'bg-[#F7941D]',
-    instructions: [
-      'Open your Nagad app.',
-      'Select Send Money.',
-      'Enter the recipient number shown above.',
-      'Send exactly ৳250.',
-      'Complete the transaction using your Nagad account.',
-      'Return to this website.',
-      'Enter the Sender Number and Transaction ID below.',
-    ],
   },
 };
+
+export function getMfsInstructions(
+  label: string,
+  advanceAmount: number,
+  currencySymbol: string = '৳'
+): string[] {
+  const formattedAmount = `${currencySymbol}${advanceAmount.toLocaleString()}`;
+  return [
+    `Open your ${label} app.`,
+    'Select Send Money.',
+    'Enter the recipient number shown above.',
+    `Send exactly ${formattedAmount}.`,
+    `Complete the transaction using your ${label} account.`,
+    'Return to this website.',
+    'Enter the Sender Number and Transaction ID below.',
+  ];
+}
 
 export const BANK_TRANSFER_CONFIG = {
   id: 'bank_transfer' as const,
@@ -57,13 +53,19 @@ export const BANK_TRANSFER_CONFIG = {
   accountNumber: '2304967765001',
   branch: 'O.R. Nizam Road',
   routingNumber: '22155806',
-  requiredAmount: REQUIRED_ADVANCE_AMOUNT,
-  instructions: [
-    'Transfer exactly ৳250 to the displayed bank account.',
+};
+
+export function getBankTransferInstructions(
+  advanceAmount: number,
+  currencySymbol: string = '৳'
+): string[] {
+  const formattedAmount = `${currencySymbol}${advanceAmount.toLocaleString()}`;
+  return [
+    `Transfer exactly ${formattedAmount} to the displayed bank account.`,
     'Complete your bank transfer.',
     'Enter the transfer reference or transaction details in the form below.',
-  ],
-};
+  ];
+}
 
 export function isValidBangladeshMobile(phone: string): boolean {
   const normalized = phone.replace(/[\s\-()]/g, '').trim();
@@ -93,11 +95,30 @@ export function formatVerificationStatus(status?: PaymentVerificationStatus | st
   return { label: 'Pending Verification', tone: 'pending' };
 }
 
-export function computeAdvanceSplit(totalOrderAmount: number) {
+export const BOOKING_ADVANCE_PERCENTAGE = 30;
+
+export function isProductBookable(product?: { isBookable?: boolean; is_bookable?: boolean | number } | null): boolean {
+  if (!product) return false;
+  return Boolean(product.isBookable || Number(product.is_bookable) === 1);
+}
+
+export function computeAdvanceSplit(totalOrderAmount: number, deliveryAdvanceAmount: number = 0) {
   const total = Math.max(0, Math.round(totalOrderAmount * 100) / 100);
-  const advanceAmount = REQUIRED_ADVANCE_AMOUNT;
+  const rawAdvance = Math.max(0, Math.round(deliveryAdvanceAmount * 100) / 100);
+  const advanceAmount = Math.min(total, rawAdvance);
   const remainingCodAmount = Math.max(0, Math.round((total - advanceAmount) * 100) / 100);
   return { total, advanceAmount, remainingCodAmount };
+}
+
+export function computeBookingAdvanceSplit(
+  totalOrderAmount: number,
+  percentage: number = BOOKING_ADVANCE_PERCENTAGE
+) {
+  const total = Math.max(0, Math.round(totalOrderAmount * 100) / 100);
+  const pct = Math.min(100, Math.max(0, percentage));
+  const advanceAmount = Math.round(total * (pct / 100) * 100) / 100;
+  const remainingCodAmount = Math.max(0, Math.round((total - advanceAmount) * 100) / 100);
+  return { total, advancePercentage: pct, advanceAmount, remainingCodAmount };
 }
 
 export function generateIdempotencyKey(): string {

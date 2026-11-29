@@ -42,6 +42,8 @@ if ($method === 'GET') {
         $product['attributes'] = json_decode($product['attributes_json'] ?? '[]', true) ?: [];
         $product['scent_profile'] = json_decode($product['scent_profile_json'] ?? '{}', true) ?: new \stdClass();
         $product['scentProfile'] = $product['scent_profile'];
+        $product['is_bookable'] = !empty($product['is_bookable']);
+        $product['isBookable'] = $product['is_bookable'];
 
         jsonResponse($product, 200);
     } else {
@@ -66,12 +68,15 @@ if ($method === 'GET') {
             $p['attributes'] = json_decode($p['attributes_json'] ?? '[]', true) ?: [];
             $p['scent_profile'] = json_decode($p['scent_profile_json'] ?? '{}', true) ?: new \stdClass();
             $p['scentProfile'] = $p['scent_profile'];
+            $p['is_bookable'] = !empty($p['is_bookable']);
+            $p['isBookable'] = $p['is_bookable'];
         }
 
         jsonResponse($products, 200);
     }
 
 } elseif ($method === 'POST') {
+    verifyCsrfToken();
     // Create product
     $input = getJsonInput();
 
@@ -106,6 +111,7 @@ if ($method === 'GET') {
     $inventoryQty = (int)($input['inventory_qty'] ?? $input['inventoryQty'] ?? 100);
     $isFeatured = !empty($input['is_featured']) ? 1 : 0;
     $isNewArrival = !empty($input['is_new_arrival']) ? 1 : 0;
+    $isBookable = (!empty($input['is_bookable']) || !empty($input['isBookable'])) ? 1 : 0;
 
     if (empty($name)) {
         jsonError('Product name is required', 400);
@@ -114,11 +120,11 @@ if ($method === 'GET') {
     try {
         $db->beginTransaction();
 
-        $stmt = $db->prepare("INSERT INTO products (id, brand, name, slug, category, gender, concentration, starting_price, cost_price, short_description, description, image, notes, top_notes, heart_notes, base_notes, attributes_json, scent_profile_json, status, inventory_qty, is_featured, is_new_arrival) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+        $stmt = $db->prepare("INSERT INTO products (id, brand, name, slug, category, gender, concentration, starting_price, cost_price, short_description, description, image, notes, top_notes, heart_notes, base_notes, attributes_json, scent_profile_json, status, inventory_qty, is_featured, is_new_arrival, is_bookable) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
         $stmt->execute([
             $id, $brand, $name, $slug, $category, $gender, $concentration,
             $startingPrice, $costPrice, $shortDescription, $description,
-            $image, $notes, $topNotes, $heartNotes, $baseNotes, $attributesJson, $scentProfileJson, $status, $inventoryQty, $isFeatured, $isNewArrival
+            $image, $notes, $topNotes, $heartNotes, $baseNotes, $attributesJson, $scentProfileJson, $status, $inventoryQty, $isFeatured, $isNewArrival, $isBookable
         ]);
 
         // Variants
@@ -162,6 +168,7 @@ if ($method === 'GET') {
     }
 
 } elseif ($method === 'PUT') {
+    verifyCsrfToken();
     // Update product
     $input = getJsonInput();
     $id = sanitizeString($_GET['id'] ?? $input['id'] ?? null);
@@ -202,18 +209,78 @@ if ($method === 'GET') {
     $inventoryQty = (int)($input['inventory_qty'] ?? $input['inventoryQty'] ?? 100);
     $isFeatured = !empty($input['is_featured']) ? 1 : 0;
     $isNewArrival = !empty($input['is_new_arrival']) ? 1 : 0;
+    $isBookable = (!empty($input['is_bookable']) || !empty($input['isBookable'])) ? 1 : 0;
 
     try {
         $db->beginTransaction();
 
-        $scentSql = ($hasScentProfileInInput && $scentProfileJson !== null) ? (", scent_profile_json = " . $db->quote($scentProfileJson)) : "";
-        // Portable handling for optional image update
-        $db->exec("UPDATE products SET brand = " . $db->quote($brand) . ", name = " . $db->quote($name) . ", slug = " . $db->quote($slug) . ", category = " . $db->quote($category) . ", gender = " . $db->quote($gender) . ", concentration = " . $db->quote($concentration) . ", starting_price = $startingPrice, cost_price = $costPrice, short_description = " . $db->quote($shortDescription) . ", description = " . $db->quote($description) . ($image ? ", image = " . $db->quote($image) : "") . ", notes = " . $db->quote($notes) . ", top_notes = " . $db->quote($topNotes) . ", heart_notes = " . $db->quote($heartNotes) . ", base_notes = " . $db->quote($baseNotes) . ", attributes_json = " . $db->quote($attributesJson) . $scentSql . ", status = " . $db->quote($status) . ", inventory_qty = $inventoryQty, is_featured = $isFeatured, is_new_arrival = $isNewArrival WHERE id = " . $db->quote($id));
+        $setFields = [
+            "brand = ?",
+            "name = ?",
+            "slug = ?",
+            "category = ?",
+            "gender = ?",
+            "concentration = ?",
+            "starting_price = ?",
+            "cost_price = ?",
+            "short_description = ?",
+            "description = ?",
+        ];
+        $updateParams = [
+            $brand,
+            $name,
+            $slug,
+            $category,
+            $gender,
+            $concentration,
+            $startingPrice,
+            $costPrice,
+            $shortDescription,
+            $description,
+        ];
+
+        if ($image !== '') {
+            $setFields[] = "image = ?";
+            $updateParams[] = $image;
+        }
+
+        $setFields[] = "notes = ?";
+        $updateParams[] = $notes;
+        $setFields[] = "top_notes = ?";
+        $updateParams[] = $topNotes;
+        $setFields[] = "heart_notes = ?";
+        $updateParams[] = $heartNotes;
+        $setFields[] = "base_notes = ?";
+        $updateParams[] = $baseNotes;
+        $setFields[] = "attributes_json = ?";
+        $updateParams[] = $attributesJson;
+
+        if ($hasScentProfileInInput && $scentProfileJson !== null) {
+            $setFields[] = "scent_profile_json = ?";
+            $updateParams[] = $scentProfileJson;
+        }
+
+        $setFields[] = "status = ?";
+        $updateParams[] = $status;
+        $setFields[] = "inventory_qty = ?";
+        $updateParams[] = $inventoryQty;
+        $setFields[] = "is_featured = ?";
+        $updateParams[] = $isFeatured;
+        $setFields[] = "is_new_arrival = ?";
+        $updateParams[] = $isNewArrival;
+        $setFields[] = "is_bookable = ?";
+        $updateParams[] = $isBookable;
+
+        $updateParams[] = $id;
+        $updateSql = "UPDATE products SET " . implode(", ", $setFields) . " WHERE id = ?";
+        $uStmt = $db->prepare($updateSql);
+        $uStmt->execute($updateParams);
 
         // Sync Variants
         $variants = $input['variants'] ?? $input['sizes'] ?? [];
         if (!empty($variants) && is_array($variants)) {
-            $db->exec("DELETE FROM product_variants WHERE product_id = " . $db->quote($id));
+            $delVarStmt = $db->prepare("DELETE FROM product_variants WHERE product_id = ?");
+            $delVarStmt->execute([$id]);
             $vStmt = $db->prepare("INSERT INTO product_variants (id, product_id, size, price, cost_price, sku, stock_qty, image) VALUES (?, ?, ?, ?, ?, ?, ?, ?)");
             foreach ($variants as $idx => $v) {
                 $vSize = sanitizeString($v['size'] ?? '5ml');
@@ -231,7 +298,8 @@ if ($method === 'GET') {
         // Sync Gallery Images
         $additionalImages = $input['additional_images'] ?? $input['additionalImages'] ?? $input['images'] ?? null;
         if ($additionalImages !== null && is_array($additionalImages)) {
-            $db->exec("DELETE FROM product_images WHERE product_id = " . $db->quote($id));
+            $delImgStmt = $db->prepare("DELETE FROM product_images WHERE product_id = ?");
+            $delImgStmt->execute([$id]);
             $imgStmt = $db->prepare("INSERT INTO product_images (product_id, image_path, display_order, is_primary) VALUES (?, ?, ?, 0)");
             foreach ($additionalImages as $order => $imgPath) {
                 if (is_string($imgPath) && !empty(trim($imgPath))) {
@@ -253,6 +321,7 @@ if ($method === 'GET') {
     }
 
 } elseif ($method === 'DELETE') {
+    verifyCsrfToken();
     $id = sanitizeString($_GET['id'] ?? null);
     if (!$id) {
         jsonError('Product ID required', 400);

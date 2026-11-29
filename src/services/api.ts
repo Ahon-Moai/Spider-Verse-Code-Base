@@ -90,7 +90,7 @@ export async function fetchHomepageData() {
 
 export async function fetchStoreSettings() {
   try {
-    const res = await fetch(`${API_BASE_URL}/settings.php`);
+    const res = await fetch(`${API_BASE_URL}/settings.php`, { cache: 'no-store' });
     const data = await res.json();
     if (data.success && data.data) {
       return data.data;
@@ -102,6 +102,7 @@ export async function fetchStoreSettings() {
 }
 
 export async function fetchOrderQuote(payload: {
+  order_type?: 'standard' | 'booking';
   city_zone: 'inside_dhaka' | 'outside_dhaka';
   coupon_code?: string;
   items: Array<{
@@ -142,15 +143,19 @@ export async function fetchOrderByNumber(orderNumber: string) {
 }
 
 export async function submitOrder(orderPayload: {
+  order_type?: 'standard' | 'booking';
+  advance_percentage?: number;
+  advance_amount?: number;
+  total_amount?: number;
   customer_name: string;
   customer_phone: string;
   whatsapp_number?: string;
   customer_email?: string;
   shipping_address: string;
   city_zone: 'inside_dhaka' | 'outside_dhaka';
-  payment_method: 'bkash' | 'nagad' | 'bank_transfer';
+  payment_method: 'bkash' | 'nagad' | 'bank_transfer' | 'cod';
   sender_number?: string;
-  transaction_id: string;
+  transaction_id?: string;
   payment_note?: string;
   idempotency_key?: string;
   coupon_code?: string;

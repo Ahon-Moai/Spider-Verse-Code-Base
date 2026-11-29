@@ -43,10 +43,14 @@ interface Product {
   inventory_qty: number;
   is_featured: boolean;
   is_new_arrival: boolean;
+  is_bookable?: boolean;
   short_description?: string;
   description?: string;
   variants?: ProductVariant[];
 }
+
+const isFlagEnabled = (val: unknown): boolean =>
+  val === true || val === 1 || val === '1';
 
 interface CategoryOption {
   id: string;
@@ -187,6 +191,7 @@ export const ProductManager: React.FC<ProductManagerProps> = ({ csrfToken }) => 
       inventory_qty: 0,
       is_featured: false,
       is_new_arrival: false,
+      is_bookable: false,
       variants: []
     });
     setShowQuickCategory(false);
@@ -197,6 +202,9 @@ export const ProductManager: React.FC<ProductManagerProps> = ({ csrfToken }) => 
     const sp = p.scent_profile || p.scentProfile || {};
     setEditingProduct({
       ...p,
+      is_featured: isFlagEnabled(p.is_featured),
+      is_new_arrival: isFlagEnabled(p.is_new_arrival),
+      is_bookable: isFlagEnabled(p.is_bookable),
       description: p.description || sp.scentDescription || '',
       additional_images: Array.isArray(p.additional_images)
         ? p.additional_images
@@ -250,6 +258,7 @@ export const ProductManager: React.FC<ProductManagerProps> = ({ csrfToken }) => 
       heart_notes: isNew ? [] : editingProduct.heart_notes || [],
       base_notes: isNew ? [] : editingProduct.base_notes || [],
       attributes: isNew ? [] : editingProduct.attributes || [],
+      is_bookable: isFlagEnabled(editingProduct.is_bookable),
       scent_profile: cleanProfile,
       scentProfile: cleanProfile
     };
@@ -436,15 +445,22 @@ export const ProductManager: React.FC<ProductManagerProps> = ({ csrfToken }) => 
                       </span>
                     </td>
                     <td className="py-3 px-4 whitespace-nowrap">
-                      <span
-                        className={`inline-flex items-center px-2 py-0.5 text-[11px] font-medium capitalize rounded-md border ${
-                          p.status === 'published'
-                            ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400 border-emerald-200 dark:border-emerald-900/60'
-                            : 'bg-zinc-100 dark:bg-zinc-900 text-zinc-600 dark:text-zinc-400 border-zinc-200 dark:border-zinc-800'
-                        }`}
-                      >
-                        {p.status}
-                      </span>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span
+                          className={`inline-flex items-center px-2 py-0.5 text-[11px] font-medium capitalize rounded-md border ${
+                            p.status === 'published'
+                              ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400 border-emerald-200 dark:border-emerald-900/60'
+                              : 'bg-zinc-100 dark:bg-zinc-900 text-zinc-600 dark:text-zinc-400 border-zinc-200 dark:border-zinc-800'
+                          }`}
+                        >
+                          {p.status}
+                        </span>
+                        {isFlagEnabled(p.is_bookable) && (
+                          <span className="inline-flex items-center px-2 py-0.5 text-[10px] font-mono font-semibold uppercase tracking-wider rounded-md border bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-900/60">
+                            Booking · 30%
+                          </span>
+                        )}
+                      </div>
                     </td>
                     <td className="py-3 px-4 text-right whitespace-nowrap">
                       <div className="inline-flex items-center gap-1">
@@ -744,6 +760,42 @@ export const ProductManager: React.FC<ProductManagerProps> = ({ csrfToken }) => 
                         className="w-4 h-4 rounded accent-zinc-900 dark:accent-zinc-100"
                       />
                       <span>Show in New Arrivals</span>
+                    </label>
+                  </div>
+
+                  {/* Product Booking / Pre-Order Toggle */}
+                  <div className="p-3.5 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-900/40 flex items-start justify-between gap-4">
+                    <div className="space-y-0.5">
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
+                          Enable Product Booking
+                        </span>
+                        {isFlagEnabled(editingProduct.is_bookable) && (
+                          <span className="px-1.5 py-0.5 text-[10px] font-mono font-semibold uppercase rounded bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300">
+                            Pre-Order Active
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-[11px] text-zinc-500 dark:text-zinc-400 leading-relaxed">
+                        Convert &ldquo;Buy Now&rdquo; to &ldquo;Book Now&rdquo; with a mandatory 30% advance payment at booking time.
+                      </p>
+                    </div>
+                    <label className="inline-flex items-center gap-2 cursor-pointer shrink-0 pt-0.5">
+                      <input
+                        type="checkbox"
+                        checked={isFlagEnabled(editingProduct.is_bookable)}
+                        onChange={(e) =>
+                          setEditingProduct({
+                            ...editingProduct,
+                            is_bookable: e.target.checked
+                          })
+                        }
+                        className="w-4 h-4 rounded accent-zinc-900 dark:accent-zinc-100"
+                        aria-label="Enable Product Booking"
+                      />
+                      <span className="text-xs font-medium text-zinc-700 dark:text-zinc-300">
+                        {isFlagEnabled(editingProduct.is_bookable) ? 'Enabled' : 'Disabled'}
+                      </span>
                     </label>
                   </div>
                 </div>

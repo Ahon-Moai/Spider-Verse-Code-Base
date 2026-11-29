@@ -7,6 +7,8 @@ require_once __DIR__ . '/../helpers.php';
 require_once __DIR__ . '/../db.php';
 
 sendCorsAndHeaders();
+header("Cache-Control: no-store, no-cache, must-revalidate, max-age=0");
+header("Pragma: no-cache");
 $admin = requireAdminAuth();
 
 $db = Database::getConnection();
@@ -18,6 +20,7 @@ if ($method === 'GET') {
     jsonResponse($settings, 200);
 
 } elseif ($method === 'POST' || $method === 'PUT') {
+    verifyCsrfToken();
     $input = getJsonInput();
 
     if (empty($input) || !is_array($input)) {
@@ -27,15 +30,34 @@ if ($method === 'GET') {
     $config = require __DIR__ . '/../config/config.php';
     $isSqlite = ($config['db']['driver'] === 'sqlite');
 
+    $numericKeys = ['shipping_fee_dhaka', 'shipping_fee_outside_dhaka', 'free_shipping_threshold'];
+
     try {
         $db->beginTransaction();
 
         foreach ($input as $key => $val) {
             $key = sanitizeString($key);
-            $val = is_array($val) ? json_encode($val) : (string)$val;
+            if (!$key) continue;
+
+            if (is_array($val)) {
+                $val = json_encode($val);
+            } else {
+                $val = trim((string)$val);
+            }
+
+            if (in_array($key, $numericKeys, true)) {
+                if ($val === '') {
+                    $val = $key === 'free_shipping_threshold' ? '0' : '0';
+                } elseif (!is_numeric($val) || (float)$val < 0) {
+                    if ($db->inTransaction()) $db->rollBack();
+                    jsonError("Invalid value for {$key}. Please enter a valid non-negative amount.", 400);
+                } else {
+                    $val = (string)round((float)$val, 2);
+                }
+            }
 
             if ($isSqlite) {
-                $stmt = $db->prepare("INSERT INTO store_settings (setting_key, setting_value) VALUES (:key, :val) ON CONFLICT(setting_key) DO UPDATE SET setting_value = excluded.setting_value");
+                $stmt = $db->prepare("INSERT INTO store_settings (setting_key, setting_value, updated_at) VALUES (:key, :val, CURRENT_TIMESTAMP) ON CONFLICT(setting_key) DO UPDATE SET setting_value = excluded.setting_value, updated_at = CURRENT_TIMESTAMP");
                 $stmt->execute([':key' => $key, ':val' => $val]);
             } else {
                 $stmt = $db->prepare("INSERT INTO store_settings (setting_key, setting_value) VALUES (?, ?) ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)");
@@ -51,7 +73,7 @@ if ($method === 'GET') {
 
     } catch (\Exception $e) {
         if ($db->inTransaction()) $db->rollBack();
-        jsonError('Failed to save settings: ' . $e->getMessage(), 500);
+        jsonError('Failed to save settings. Please try again.', 500);
     }
 
 } else {

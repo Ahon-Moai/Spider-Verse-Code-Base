@@ -11,10 +11,10 @@ import {
   Search,
 } from 'lucide-react';
 import {
-  REQUIRED_ADVANCE_AMOUNT,
   formatAdvancePaymentMethod,
   formatVerificationStatus,
 } from '../utils/advancePayment';
+import { formatZoneLabel } from '../utils/checkout';
 
 interface OrderItem {
   id: number;
@@ -29,6 +29,8 @@ interface OrderItem {
 interface Order {
   id: number;
   order_number: string;
+  order_type?: 'standard' | 'booking';
+  advance_percentage?: number;
   customer_name: string;
   customer_phone: string;
   whatsapp_number?: string;
@@ -68,6 +70,7 @@ export const OrderManager: React.FC<OrderManagerProps> = ({ csrfToken }) => {
   const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState<string>('');
   const [verificationFilter, setVerificationFilter] = useState<string>('');
+  const [orderTypeFilter, setOrderTypeFilter] = useState<string>('');
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
@@ -86,6 +89,7 @@ export const OrderManager: React.FC<OrderManagerProps> = ({ csrfToken }) => {
       const params = new URLSearchParams();
       if (statusFilter) params.append('status', statusFilter);
       if (verificationFilter) params.append('verification_status', verificationFilter);
+      if (orderTypeFilter) params.append('order_type', orderTypeFilter);
       const effectiveSearch = searchOverride !== undefined ? searchOverride : search;
       if (effectiveSearch.trim()) params.append('search', effectiveSearch.trim());
       if (params.toString()) url += '?' + params.toString();
@@ -107,7 +111,7 @@ export const OrderManager: React.FC<OrderManagerProps> = ({ csrfToken }) => {
   useEffect(() => {
     setPage(1);
     fetchOrders();
-  }, [statusFilter, verificationFilter]);
+  }, [statusFilter, verificationFilter, orderTypeFilter]);
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -235,13 +239,20 @@ export const OrderManager: React.FC<OrderManagerProps> = ({ csrfToken }) => {
   };
 
   const getOrderSplit = (o: Order) => {
+    const isBooking = o.order_type === 'booking';
     const total = Number(o.total_amount || 0);
-    const advance = Number(o.advance_amount || REQUIRED_ADVANCE_AMOUNT) || REQUIRED_ADVANCE_AMOUNT;
+    const advPct = isBooking ? Number(o.advance_percentage || 30) : 0;
+    const advance =
+      o.advance_amount !== undefined && o.advance_amount !== null
+        ? Math.max(0, Number(o.advance_amount))
+        : isBooking
+        ? Math.round(total * (advPct / 100) * 100) / 100
+        : Math.max(0, Number(o.delivery_fee || 0));
     const remaining =
       o.remaining_cod_amount !== undefined && o.remaining_cod_amount !== null
-        ? Number(o.remaining_cod_amount)
+        ? Math.max(0, Number(o.remaining_cod_amount))
         : Math.max(0, total - advance);
-    return { total, advance, remaining };
+    return { isBooking, advPct, total, advance, remaining };
   };
 
   const totalPages = Math.max(1, Math.ceil(orders.length / PAGE_SIZE));
@@ -261,7 +272,7 @@ export const OrderManager: React.FC<OrderManagerProps> = ({ csrfToken }) => {
               Customer Orders &amp; Advance Payment Verification
             </h1>
             <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
-              Verify ৳250 manual advance transfers, review transaction IDs, manage fulfillment, and print invoices
+              Verify location-based delivery advance transfers, review transaction IDs, manage fulfillment, and print invoices
             </p>
           </div>
 
@@ -285,28 +296,51 @@ export const OrderManager: React.FC<OrderManagerProps> = ({ csrfToken }) => {
           </form>
         </div>
 
-        {/* Dedicated Filters: Payment Verification + Order Status */}
+        {/* Dedicated Filters: Order Type + Payment Verification + Order Status */}
         <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
-          <div className="inline-flex flex-wrap items-center gap-1 bg-zinc-100 dark:bg-zinc-900 p-1 rounded-lg border border-zinc-200/80 dark:border-zinc-800 self-start">
-            {[
-              { value: '', label: 'All Payments' },
-              { value: 'pending_verification', label: 'Awaiting Verification' },
-              { value: 'verified', label: 'Verified' },
-              { value: 'rejected', label: 'Rejected' },
-            ].map((item) => (
-              <button
-                key={item.value || 'all-pay'}
-                type="button"
-                onClick={() => setVerificationFilter(item.value)}
-                className={`px-2.5 py-1 text-xs rounded-md transition-colors cursor-pointer whitespace-nowrap ${
-                  verificationFilter === item.value
-                    ? 'bg-zinc-950 dark:bg-zinc-100 text-white dark:text-zinc-950 font-semibold shadow-2xs'
-                    : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-zinc-100 font-medium'
-                }`}
-              >
-                {item.label}
-              </button>
-            ))}
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex flex-wrap items-center gap-1 bg-zinc-100 dark:bg-zinc-900 p-1 rounded-lg border border-zinc-200/80 dark:border-zinc-800">
+              {[
+                { value: '', label: 'All Types' },
+                { value: 'booking', label: 'Booking Orders' },
+                { value: 'standard', label: 'Regular Orders' },
+              ].map((item) => (
+                <button
+                  key={item.value || 'all-types'}
+                  type="button"
+                  onClick={() => setOrderTypeFilter(item.value)}
+                  className={`px-2.5 py-1 text-xs rounded-md transition-colors cursor-pointer whitespace-nowrap ${
+                    orderTypeFilter === item.value
+                      ? 'bg-[#E10600] text-white font-semibold shadow-2xs'
+                      : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-zinc-100 font-medium'
+                  }`}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="inline-flex flex-wrap items-center gap-1 bg-zinc-100 dark:bg-zinc-900 p-1 rounded-lg border border-zinc-200/80 dark:border-zinc-800">
+              {[
+                { value: '', label: 'All Payments' },
+                { value: 'pending_verification', label: 'Awaiting Verification' },
+                { value: 'verified', label: 'Verified' },
+                { value: 'rejected', label: 'Rejected' },
+              ].map((item) => (
+                <button
+                  key={item.value || 'all-pay'}
+                  type="button"
+                  onClick={() => setVerificationFilter(item.value)}
+                  className={`px-2.5 py-1 text-xs rounded-md transition-colors cursor-pointer whitespace-nowrap ${
+                    verificationFilter === item.value
+                      ? 'bg-zinc-950 dark:bg-zinc-100 text-white dark:text-zinc-950 font-semibold shadow-2xs'
+                      : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-zinc-100 font-medium'
+                  }`}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
           </div>
 
           <div className="inline-flex flex-wrap items-center gap-1 bg-zinc-100 dark:bg-zinc-900 p-1 rounded-lg border border-zinc-200/80 dark:border-zinc-800 self-start">
@@ -374,7 +408,14 @@ export const OrderManager: React.FC<OrderManagerProps> = ({ csrfToken }) => {
                       className="hover:bg-zinc-50/70 dark:hover:bg-zinc-900/50 transition-colors"
                     >
                       <td className="py-3 px-4 font-mono font-semibold text-zinc-950 dark:text-zinc-100 whitespace-nowrap">
-                        {o.order_number}
+                        <div className="flex items-center gap-2">
+                          <span>{o.order_number}</span>
+                          {split.isBooking && (
+                            <span className="inline-flex items-center px-1.5 py-0.5 text-[10px] font-mono font-bold uppercase tracking-wider rounded bg-[#E10600]/10 text-[#E10600] border border-[#E10600]/30">
+                              BOOKING
+                            </span>
+                          )}
+                        </div>
                       </td>
                       <td className="py-3 px-4 whitespace-nowrap">
                         <span className="font-medium text-zinc-900 dark:text-zinc-100 block">
@@ -398,7 +439,9 @@ export const OrderManager: React.FC<OrderManagerProps> = ({ csrfToken }) => {
                           ৳ {split.total.toLocaleString()}
                         </span>
                         <span className="text-[10px] text-zinc-500 dark:text-zinc-400 block">
-                          Adv ৳{split.advance} · COD ৳{split.remaining.toLocaleString()}
+                          {split.isBooking
+                            ? `Adv (${split.advPct}%) ৳${split.advance.toLocaleString()} · Bal ৳${split.remaining.toLocaleString()}`
+                            : `${formatZoneLabel(o.city_zone)} · Adv ৳${split.advance} · COD ৳${split.remaining.toLocaleString()}`}
                         </span>
                       </td>
                       <td className="py-3 px-4 whitespace-nowrap">
@@ -414,7 +457,9 @@ export const OrderManager: React.FC<OrderManagerProps> = ({ csrfToken }) => {
                           ) : (
                             <Clock className="w-3 h-3" />
                           )}
-                          <span>{vInfo.label}</span>
+                          <span>
+                            {split.isBooking && vInfo.tone === 'verified' ? 'Advance Paid' : vInfo.label}
+                          </span>
                         </span>
                       </td>
                       <td className="py-3 px-4 whitespace-nowrap">
@@ -503,10 +548,17 @@ export const OrderManager: React.FC<OrderManagerProps> = ({ csrfToken }) => {
             <div className="relative w-full max-w-2xl bg-white dark:bg-[#111113] border border-zinc-200 dark:border-zinc-800 rounded-xl shadow-2xl overflow-hidden text-zinc-900 dark:text-zinc-100 my-8">
               <div className="flex items-center justify-between border-b border-zinc-200/80 dark:border-zinc-800 px-6 py-4">
                 <div>
-                  <span className="text-[11px] font-medium text-zinc-400 dark:text-zinc-500">
-                    Order Details &amp; Verification
-                  </span>
-                  <h3 className="text-base font-mono font-semibold text-zinc-950 dark:text-zinc-100">
+                  <div className="flex items-center gap-2">
+                    <span className="text-[11px] font-medium text-zinc-400 dark:text-zinc-500">
+                      {split.isBooking ? 'Pre-Order Booking Details & Verification' : 'Order Details & Verification'}
+                    </span>
+                    {split.isBooking && (
+                      <span className="px-1.5 py-0.5 text-[10px] font-mono font-bold uppercase tracking-wider rounded bg-[#E10600] text-white">
+                        BOOKING
+                      </span>
+                    )}
+                  </div>
+                  <h3 className="text-base font-mono font-semibold text-zinc-950 dark:text-zinc-100 mt-0.5">
                     {selectedOrder.order_number}
                   </h3>
                 </div>
@@ -544,8 +596,8 @@ export const OrderManager: React.FC<OrderManagerProps> = ({ csrfToken }) => {
                     <p className="text-zinc-900 dark:text-zinc-100">
                       {selectedOrder.shipping_address}
                     </p>
-                    <p className="text-zinc-500 dark:text-zinc-400 capitalize text-[11px]">
-                      Zone: {selectedOrder.city_zone.replace('_', ' ')}
+                    <p className="text-zinc-500 dark:text-zinc-400 text-[11px]">
+                      Location: {formatZoneLabel(selectedOrder.city_zone)}
                     </p>
                   </div>
                 </div>
@@ -555,7 +607,9 @@ export const OrderManager: React.FC<OrderManagerProps> = ({ csrfToken }) => {
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
                       <p className="text-[11px] font-medium text-zinc-400 dark:text-zinc-500 uppercase tracking-wider">
-                        Advance Payment Proof (৳{split.advance})
+                        {split.isBooking
+                          ? `Booking Advance Proof (${split.advPct}% · ৳${split.advance.toLocaleString()})`
+                          : `Delivery Advance Proof (৳${split.advance.toLocaleString()} · ${formatZoneLabel(selectedOrder.city_zone)})`}
                       </p>
                       <p className="text-sm font-semibold text-zinc-950 dark:text-zinc-100 mt-0.5">
                         {formatAdvancePaymentMethod(selectedOrder.payment_method)}
@@ -573,7 +627,9 @@ export const OrderManager: React.FC<OrderManagerProps> = ({ csrfToken }) => {
                       ) : (
                         <Clock className="w-3.5 h-3.5" />
                       )}
-                      <span>{vInfo.label}</span>
+                      <span>
+                        {split.isBooking && vInfo.tone === 'verified' ? 'Advance Paid' : vInfo.label}
+                      </span>
                     </span>
                   </div>
 
@@ -758,31 +814,37 @@ export const OrderManager: React.FC<OrderManagerProps> = ({ csrfToken }) => {
                 {/* Financial Summary */}
                 <div className="pt-4 border-t border-zinc-200/80 dark:border-zinc-800 space-y-1.5 text-xs">
                   <div className="flex justify-between text-zinc-500 dark:text-zinc-400">
-                    <span>Subtotal</span>
-                    <span className="font-mono tabular-nums">৳ {selectedOrder.subtotal}</span>
+                    <span>{split.isBooking ? 'Original Product Price' : 'Subtotal'}</span>
+                    <span className="font-mono tabular-nums">৳ {Number(selectedOrder.subtotal || 0).toLocaleString()}</span>
                   </div>
-                  <div className="flex justify-between text-zinc-500 dark:text-zinc-400">
-                    <span>Delivery Fee</span>
-                    <span className="font-mono tabular-nums">৳ {selectedOrder.delivery_fee}</span>
-                  </div>
+                  {!split.isBooking && (
+                    <div className="flex justify-between text-zinc-500 dark:text-zinc-400">
+                      <span>Delivery Fee</span>
+                      <span className="font-mono tabular-nums">৳ {Number(selectedOrder.delivery_fee || 0).toLocaleString()}</span>
+                    </div>
+                  )}
                   {selectedOrder.discount > 0 && (
                     <div className="flex justify-between text-emerald-600 dark:text-emerald-400">
                       <span>Discount</span>
-                      <span className="font-mono tabular-nums">-৳ {selectedOrder.discount}</span>
+                      <span className="font-mono tabular-nums">-৳ {Number(selectedOrder.discount).toLocaleString()}</span>
                     </div>
                   )}
                   <div className="flex justify-between text-zinc-900 dark:text-zinc-100 font-semibold pt-1.5 border-t border-zinc-200/70 dark:border-zinc-800">
-                    <span>Total Order Value</span>
-                    <span className="font-mono tabular-nums">৳ {split.total}</span>
+                    <span>{split.isBooking ? 'Total Product Amount' : 'Total Order Value'}</span>
+                    <span className="font-mono tabular-nums">৳ {split.total.toLocaleString()}</span>
                   </div>
                   <div className="flex justify-between text-rose-600 dark:text-rose-400 font-medium">
-                    <span>Advance Amount ({formatAdvancePaymentMethod(selectedOrder.payment_method)})</span>
-                    <span className="font-mono tabular-nums">-৳ {split.advance}</span>
+                    <span>
+                      {split.isBooking
+                        ? `Booking Advance (${split.advPct}% · ${formatAdvancePaymentMethod(selectedOrder.payment_method)})`
+                        : `Advance Amount (${formatAdvancePaymentMethod(selectedOrder.payment_method)})`}
+                    </span>
+                    <span className="font-mono tabular-nums">-৳ {split.advance.toLocaleString()}</span>
                   </div>
                   <div className="flex justify-between text-sm font-semibold text-zinc-950 dark:text-zinc-100 pt-2.5 border-t border-zinc-200/80 dark:border-zinc-800">
-                    <span>Remaining COD Amount</span>
+                    <span>{split.isBooking ? 'Remaining Balance' : 'Remaining COD Amount'}</span>
                     <span className="font-mono text-base tabular-nums">
-                      ৳ {split.remaining}
+                      ৳ {split.remaining.toLocaleString()}
                     </span>
                   </div>
                 </div>
@@ -823,7 +885,7 @@ export const OrderManager: React.FC<OrderManagerProps> = ({ csrfToken }) => {
                 </div>
                 <div className="text-right">
                   <span className="text-[10px] font-mono font-semibold uppercase bg-zinc-100 text-zinc-800 px-2 py-1 rounded">
-                    INVOICE
+                    {split.isBooking ? 'BOOKING INVOICE' : 'INVOICE'}
                   </span>
                   <p className="font-mono text-sm font-bold mt-1.5 text-zinc-950">
                     {printableOrder.order_number}
@@ -891,30 +953,36 @@ export const OrderManager: React.FC<OrderManagerProps> = ({ csrfToken }) => {
 
               <div className="border-t border-zinc-200 pt-3 text-xs space-y-1.5">
                 <div className="flex justify-between text-zinc-600">
-                  <span>Subtotal</span>
-                  <span className="font-mono tabular-nums">৳ {printableOrder.subtotal}</span>
+                  <span>{split.isBooking ? 'Original Product Price' : 'Subtotal'}</span>
+                  <span className="font-mono tabular-nums">৳ {Number(printableOrder.subtotal || 0).toLocaleString()}</span>
                 </div>
-                <div className="flex justify-between text-zinc-600">
-                  <span>Delivery Fee</span>
-                  <span className="font-mono tabular-nums">৳ {printableOrder.delivery_fee}</span>
-                </div>
+                {!split.isBooking && (
+                  <div className="flex justify-between text-zinc-600">
+                    <span>Delivery Fee</span>
+                    <span className="font-mono tabular-nums">৳ {Number(printableOrder.delivery_fee || 0).toLocaleString()}</span>
+                  </div>
+                )}
                 {printableOrder.discount > 0 && (
                   <div className="flex justify-between text-emerald-700">
                     <span>Discount</span>
-                    <span className="font-mono tabular-nums">-৳ {printableOrder.discount}</span>
+                    <span className="font-mono tabular-nums">-৳ {Number(printableOrder.discount).toLocaleString()}</span>
                   </div>
                 )}
                 <div className="flex justify-between text-zinc-900 font-semibold pt-1.5 border-t border-zinc-200">
-                  <span>Total Order Amount</span>
-                  <span className="font-mono tabular-nums">৳ {split.total}</span>
+                  <span>{split.isBooking ? 'Total Product Amount' : 'Total Order Amount'}</span>
+                  <span className="font-mono tabular-nums">৳ {split.total.toLocaleString()}</span>
                 </div>
                 <div className="flex justify-between text-rose-700 font-medium">
-                  <span>Advance Payment ({vInfo.label})</span>
-                  <span className="font-mono tabular-nums">-৳ {split.advance}</span>
+                  <span>
+                    {split.isBooking
+                      ? `Booking Advance (${split.advPct}% · ${vInfo.tone === 'verified' ? 'Advance Paid' : vInfo.label})`
+                      : `Advance Payment (${vInfo.label})`}
+                  </span>
+                  <span className="font-mono tabular-nums">-৳ {split.advance.toLocaleString()}</span>
                 </div>
                 <div className="flex justify-between font-bold text-sm text-zinc-950 pt-2 border-t border-zinc-300">
-                  <span>Remaining Cash on Delivery</span>
-                  <span className="font-mono tabular-nums">৳ {split.remaining}</span>
+                  <span>{split.isBooking ? 'Remaining Balance' : 'Remaining Cash on Delivery'}</span>
+                  <span className="font-mono tabular-nums">৳ {split.remaining.toLocaleString()}</span>
                 </div>
               </div>
 

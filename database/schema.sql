@@ -76,6 +76,7 @@ CREATE TABLE IF NOT EXISTS `products` (
   `low_stock_threshold` INT DEFAULT 5,
   `is_featured` TINYINT(1) DEFAULT 0,
   `is_new_arrival` TINYINT(1) DEFAULT 1,
+  `is_bookable` TINYINT(1) NOT NULL DEFAULT 0,
   `seo_title` VARCHAR(255) NULL,
   `seo_description` TEXT NULL,
   `created_at` DATETIME DEFAULT CURRENT_TIMESTAMP,
@@ -142,7 +143,9 @@ CREATE TABLE IF NOT EXISTS `orders` (
   `discount` DECIMAL(10,2) DEFAULT 0.00,
   `delivery_fee` DECIMAL(10,2) NOT NULL DEFAULT 70.00,
   `total_amount` DECIMAL(10,2) NOT NULL,
-  `advance_amount` DECIMAL(10,2) NOT NULL DEFAULT 250.00,
+  `order_type` VARCHAR(32) NOT NULL DEFAULT 'standard',
+  `advance_percentage` DECIMAL(5,2) NOT NULL DEFAULT 0.00,
+  `advance_amount` DECIMAL(10,2) NOT NULL DEFAULT 0.00,
   `remaining_cod_amount` DECIMAL(10,2) NOT NULL DEFAULT 0.00,
   `payment_method` VARCHAR(50) DEFAULT 'bkash',
   `sender_number` VARCHAR(50) NULL,
@@ -324,3 +327,4 @@ CREATE INDEX IF NOT EXISTS idx_prod_status ON products(status);
 CREATE INDEX IF NOT EXISTS idx_cust_phone ON customers(phone);
 CREATE INDEX IF NOT EXISTS idx_ord_num ON orders(order_number);
 CREATE INDEX IF NOT EXISTS idx_ord_status ON orders(order_status);
+CREATE INDEX IF NOT EXISTS idx_ord_type ON orders(order_type);

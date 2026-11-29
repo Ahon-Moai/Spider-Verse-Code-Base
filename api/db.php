@@ -46,6 +46,12 @@ class Database {
                 }
 
                 try {
+                    self::$instance->exec("ALTER TABLE products ADD COLUMN is_bookable TINYINT(1) NOT NULL DEFAULT 0");
+                } catch (\Exception $e) {
+                    // Column already exists
+                }
+
+                try {
                     self::$instance->exec("ALTER TABLE product_variants ADD COLUMN image VARCHAR(255) NULL");
                 } catch (\Exception $e) {
                     // Column already exists
@@ -58,7 +64,9 @@ class Database {
                 }
 
                 $orderPaymentColumns = [
-                    "advance_amount DECIMAL(10,2) NOT NULL DEFAULT 250.00",
+                    "order_type VARCHAR(32) NOT NULL DEFAULT 'standard'",
+                    "advance_percentage DECIMAL(5,2) NOT NULL DEFAULT 0.00",
+                    "advance_amount DECIMAL(10,2) NOT NULL DEFAULT 0.00",
                     "remaining_cod_amount DECIMAL(10,2) NOT NULL DEFAULT 0.00",
                     "sender_number VARCHAR(50) NULL",
                     "payment_note TEXT NULL",

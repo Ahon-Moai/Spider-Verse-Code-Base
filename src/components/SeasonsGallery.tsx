@@ -61,7 +61,7 @@ const resolveBoxSlug = (card: SeasonCardData): string => {
   return derived || 'all';
 };
 
-export const SeasonsGallery: React.FC<SeasonsGalleryProps> = ({
+export const SeasonsGallery: React.FC<SeasonsGalleryProps> = React.memo(({
   seasonsData,
   onExploreClick,
   onNavigateToCollection,
@@ -142,15 +142,7 @@ export const SeasonsGallery: React.FC<SeasonsGalleryProps> = ({
     <div
       className={`flex sm:grid ${gridColsClass} gap-3 sm:gap-4 overflow-x-auto sm:overflow-visible no-scrollbar pb-2 sm:pb-0 -mx-4 px-4 sm:mx-0 sm:px-0`}
     >
-      {showcaseBoxes.map((card, index) => {
-        const targetSlug = resolveBoxSlug(card);
-        const displayTag = targetSlug
-          .replace(/^https?:\/\//i, '')
-          .replace(/^\/+/, '')
-          .replace(/^collections?\//i, '')
-          .replace(/-/g, ' ');
-
-        return (
+      {showcaseBoxes.map((card, index) => (
           <div
             key={card.id || `box-${index}`}
             role="button"
@@ -177,7 +169,6 @@ export const SeasonsGallery: React.FC<SeasonsGalleryProps> = ({
             <div className="absolute inset-0 bg-gradient-to-t from-[#08090B]/95 via-[#08090B]/35 to-transparent flex flex-col justify-between p-4 sm:p-5">
               <div className="flex items-center justify-between gap-2 text-[10px] font-mono tracking-[0.2em] text-[#C4C9D4]">
                 <span>{String(index + 1).padStart(2, '0')}</span>
-                <span className="uppercase truncate">{displayTag}</span>
               </div>
 
               <div className="space-y-1.5">
@@ -199,8 +190,7 @@ export const SeasonsGallery: React.FC<SeasonsGalleryProps> = ({
             {/* Bottom racing-red telemetry line reveal */}
             <div className="absolute inset-x-0 bottom-0 h-[2px] bg-[#E10600] scale-x-0 group-hover:scale-x-100 origin-left transition-transform duration-300" />
           </div>
-        );
-      })}
+      ))}
     </div>
   );
 
@@ -233,4 +223,4 @@ export const SeasonsGallery: React.FC<SeasonsGalleryProps> = ({
       </div>
     </section>
   );
-};
+});

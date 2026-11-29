@@ -7,6 +7,8 @@ require_once __DIR__ . '/helpers.php';
 require_once __DIR__ . '/db.php';
 
 sendCorsAndHeaders();
+header("Cache-Control: no-store, no-cache, must-revalidate, max-age=0");
+header("Pragma: no-cache");
 
 $db = Database::getConnection();
 
@@ -18,7 +20,7 @@ $publicKeys = [
     'store_name', 'tagline', 'contact_phone', 'contact_email', 'address',
     'currency', 'currency_symbol', 'shipping_fee_dhaka', 'shipping_fee_outside_dhaka',
     'free_shipping_threshold', 'enable_cod', 'enable_bkash', 'enable_nagad',
-    'enable_card', 'announcement_bar'
+    'enable_card', 'announcement_bar', 'checkout_note'
 ];
 
 $publicSettings = [];

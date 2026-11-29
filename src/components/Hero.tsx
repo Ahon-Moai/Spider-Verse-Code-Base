@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Volume2, VolumeX } from 'lucide-react';
 import { FragranceProduct, SeasonsGalleryData } from '../types';
 import { SeasonsGallery } from './SeasonsGallery';
 
@@ -60,6 +60,13 @@ interface HeroProps {
 const isLegacyPerfumeCopy = (text?: string) =>
   !text || /fragrance|decant|flacon|sillage|perfume|portion|olfactory|aromatica/i.test(text);
 
+const isVideoSlide = (slide?: HeroSlideConfig) =>
+  Boolean(
+    slide &&
+      (slide.media_type === 'video' || (!slide.media_type && Boolean(slide.video_url))) &&
+      Boolean(slide.video_url)
+  );
+
 export const Hero: React.FC<HeroProps> = ({
   products = [],
   onSelectProduct,
@@ -70,11 +77,17 @@ export const Hero: React.FC<HeroProps> = ({
 }) => {
   const [activeSlide, setActiveSlide] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
-  const [isTouching, setIsTouching] = useState(false);
-  const [isHovering, setIsHovering] = useState(false);
+  const [isMuted, setIsMuted] = useState(true);
+  const [isHeroInView, setIsHeroInView] = useState(true);
 
+  const stageRef = useRef<HTMLDivElement>(null);
   const trackRef = useRef<HTMLDivElement>(null);
+  const videoRefs = useRef<Record<number, HTMLVideoElement | null>>({});
   const activeSlideRef = useRef(0);
+  const isTouchingRef = useRef(false);
+  const isHoveringRef = useRef(false);
+  const scrollRafRef = useRef<number | null>(null);
+
   const dragStateRef = useRef({
     active: false,
     startX: 0,
@@ -118,6 +131,8 @@ export const Hero: React.FC<HeroProps> = ({
           ? {
               ...s,
               image: customHeroImage || s.image,
+              video_url: heroData?.video_url?.trim() || s.video_url,
+              media_type: heroData?.video_url?.trim() ? 'video' : s.media_type,
               headline: !isLegacyPerfumeCopy(heroData?.headline) ? heroData.headline : s.headline,
             }
           : s
@@ -126,6 +141,64 @@ export const Hero: React.FC<HeroProps> = ({
   const shopAllText = !isLegacyPerfumeCopy(heroData?.secondary_cta_text)
     ? heroData.secondary_cta_text
     : 'Shop All';
+
+  const activeSlideHasVideo = isVideoSlide(slides[activeSlide]);
+
+  // Pause hero video playback when scrolled off-screen to keep mobile scrolling smooth
+  useEffect(() => {
+    const stageEl = stageRef.current;
+    if (!stageEl || typeof IntersectionObserver === 'undefined') return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[0];
+        if (entry) {
+          setIsHeroInView(entry.isIntersecting);
+        }
+      },
+      { threshold: 0.05 }
+    );
+
+    observer.observe(stageEl);
+    return () => observer.disconnect();
+  }, []);
+
+  // Synchronize video mute state & active slide playback
+  useEffect(() => {
+    slides.forEach((slide, idx) => {
+      const videoEl = videoRefs.current[idx];
+      if (!videoEl || !isVideoSlide(slide)) return;
+
+      videoEl.muted = isMuted;
+      if (idx === activeSlide && isHeroInView) {
+        if (videoEl.paused) {
+          videoEl.play().catch(() => {
+            if (!videoEl.muted) {
+              videoEl.muted = true;
+              setIsMuted(true);
+              videoEl.play().catch(() => {});
+            }
+          });
+        }
+      } else if (!videoEl.paused) {
+        videoEl.pause();
+      }
+    });
+  }, [activeSlide, isMuted, isHeroInView, slides]);
+
+  const toggleMute = (e: React.MouseEvent<HTMLButtonElement>) => {
+    e.stopPropagation();
+    const nextMuted = !isMuted;
+    setIsMuted(nextMuted);
+
+    const activeVideo = videoRefs.current[activeSlide];
+    if (activeVideo) {
+      activeVideo.muted = nextMuted;
+      if (!nextMuted && activeVideo.paused) {
+        activeVideo.play().catch(() => {});
+      }
+    }
+  };
 
   const handleSlideCtaClick = (slide: HeroSlideConfig) => {
     if (dragStateRef.current.moved) return;
@@ -164,22 +237,34 @@ export const Hero: React.FC<HeroProps> = ({
   );
 
   const handleTrackScroll = () => {
-    const track = trackRef.current;
-    if (!track || track.clientWidth <= 0) return;
-    const nextIndex = Math.min(
-      slides.length - 1,
-      Math.max(0, Math.round(track.scrollLeft / track.clientWidth))
-    );
-    if (nextIndex !== activeSlideRef.current) {
-      activeSlideRef.current = nextIndex;
-      setActiveSlide(nextIndex);
-    }
+    if (scrollRafRef.current !== null) return;
+    scrollRafRef.current = requestAnimationFrame(() => {
+      scrollRafRef.current = null;
+      const track = trackRef.current;
+      if (!track || track.clientWidth <= 0) return;
+      const nextIndex = Math.min(
+        slides.length - 1,
+        Math.max(0, Math.round(track.scrollLeft / track.clientWidth))
+      );
+      if (nextIndex !== activeSlideRef.current) {
+        activeSlideRef.current = nextIndex;
+        setActiveSlide(nextIndex);
+      }
+    });
   };
+
+  useEffect(() => {
+    return () => {
+      if (scrollRafRef.current !== null) {
+        cancelAnimationFrame(scrollRafRef.current);
+      }
+    };
+  }, []);
 
   const handleTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
     if (e.touches.length !== 1) return;
     const touch = e.touches[0];
-    setIsTouching(true);
+    isTouchingRef.current = true;
     touchStateRef.current = {
       active: true,
       startX: touch.clientX,
@@ -189,7 +274,7 @@ export const Hero: React.FC<HeroProps> = ({
   };
 
   const handleTouchEnd = (e: React.TouchEvent<HTMLDivElement>) => {
-    setIsTouching(false);
+    isTouchingRef.current = false;
     if (!touchStateRef.current.active || e.changedTouches.length === 0) return;
     const touch = e.changedTouches[0];
     const deltaX = touch.clientX - touchStateRef.current.startX;
@@ -293,36 +378,53 @@ export const Hero: React.FC<HeroProps> = ({
     return () => window.removeEventListener('resize', handleResize);
   }, [scrollToSlide]);
 
-  // Gentle auto-advance when idle (resets whenever activeSlide changes or user interacts)
+  // Gentle auto-advance when idle and hero is visible (pauses while unmuted video plays)
   useEffect(() => {
     const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (prefersReducedMotion || isDragging || isTouching || isHovering || slides.length <= 1) return;
+    if (
+      prefersReducedMotion ||
+      isDragging ||
+      !isHeroInView ||
+      (!isMuted && activeSlideHasVideo) ||
+      slides.length <= 1
+    ) {
+      return;
+    }
 
-    const timer = setTimeout(() => {
-      scrollToSlide((activeSlide + 1) % slides.length, true);
+    const interval = setInterval(() => {
+      if (isTouchingRef.current || isHoveringRef.current) return;
+      scrollToSlide((activeSlideRef.current + 1) % slides.length, true);
     }, 6000);
-    return () => clearTimeout(timer);
-  }, [activeSlide, isDragging, isTouching, isHovering, slides.length, scrollToSlide]);
+    return () => clearInterval(interval);
+  }, [isDragging, isHeroInView, isMuted, activeSlideHasVideo, slides.length, scrollToSlide]);
 
   return (
     <section className="relative w-full bg-[#08090B] text-[#F4F2EE] overflow-hidden border-b border-white/10">
       {/* Full-bleed Horizontally Scrollable / Swipeable Hero Stage (Locked 2px Red Divider at Bottom Edge) */}
       <div
+        ref={stageRef}
+        style={{ contain: 'layout paint' }}
         className="group/hero relative h-[76svh] sm:h-[80svh] lg:h-[84svh] min-h-[460px] max-h-[820px] overflow-hidden border-b-2 border-[#E10600]"
-        onMouseEnter={() => setIsHovering(true)}
-        onMouseLeave={() => setIsHovering(false)}
+        onPointerEnter={(e) => {
+          if (e.pointerType === 'mouse') isHoveringRef.current = true;
+        }}
+        onPointerLeave={(e) => {
+          if (e.pointerType === 'mouse') isHoveringRef.current = false;
+        }}
       >
-        {/* Horizontal Scroll-Snap Photo Track */}
+        {/* Horizontal Scroll-Snap Media Track */}
         <div
           ref={trackRef}
           onScroll={handleTrackScroll}
           onTouchStart={handleTouchStart}
           onTouchEnd={handleTouchEnd}
-          onTouchCancel={() => setIsTouching(false)}
+          onTouchCancel={() => {
+            isTouchingRef.current = false;
+            touchStateRef.current.active = false;
+          }}
           onMouseDown={handleMouseDown}
           aria-roledescription="carousel"
           aria-label="Featured hero showcase"
-          style={{ touchAction: 'pan-x pan-y', WebkitOverflowScrolling: 'touch' }}
           className={`flex w-full h-full overflow-x-auto overflow-y-hidden no-scrollbar overscroll-x-contain select-none ${
             isDragging
               ? 'cursor-grabbing'
@@ -330,9 +432,7 @@ export const Hero: React.FC<HeroProps> = ({
           }`}
         >
           {slides.map((slide, idx) => {
-            const showVideo =
-              (slide.media_type === 'video' || (!slide.media_type && Boolean(slide.video_url))) &&
-              Boolean(slide.video_url);
+            const showVideo = isVideoSlide(slide);
             const HeadingTag = idx === 0 ? 'h1' : 'h2';
 
             return (
@@ -341,15 +441,24 @@ export const Hero: React.FC<HeroProps> = ({
                 className="relative w-full h-full shrink-0 snap-start snap-always flex flex-col justify-end overflow-hidden"
               >
                 {/* Slide Media */}
-                <div className="absolute inset-0 pointer-events-none">
+                <div
+                  className="absolute inset-0 pointer-events-none"
+                  style={{ transform: 'translateZ(0)', backfaceVisibility: 'hidden' }}
+                >
                   {showVideo ? (
                     <video
+                      ref={(el) => {
+                        videoRefs.current[idx] = el;
+                      }}
                       src={slide.video_url}
                       poster={slide.image || undefined}
                       autoPlay={idx === activeSlide}
                       loop
-                      muted
+                      muted={isMuted}
                       playsInline
+                      disablePictureInPicture
+                      disableRemotePlayback
+                      preload={idx === activeSlide ? 'auto' : 'metadata'}
                       className="w-full h-full object-cover object-center"
                     />
                   ) : (
@@ -370,15 +479,19 @@ export const Hero: React.FC<HeroProps> = ({
                 <div className="relative z-10 max-w-[1440px] w-full mx-auto px-6 sm:px-10 lg:px-12 pb-16 sm:pb-16 pt-24">
                   <div className="max-w-3xl space-y-4 sm:space-y-5">
                     <div className="space-y-1.5">
-                      <p className="font-sans text-xs sm:text-sm font-semibold tracking-[0.14em] uppercase text-[#F4F2EE] drop-shadow-[0_2px_8px_rgba(0,0,0,0.65)]">
+                      <p
+                        className="font-sans text-xs sm:text-sm font-semibold tracking-[0.14em] uppercase text-[#F4F2EE]"
+                        style={{ textShadow: '0 2px 8px rgba(0, 0, 0, 0.7)' }}
+                      >
                         {slide.eyebrow}
                       </p>
 
                       <HeadingTag
-                        className="font-display font-black uppercase tracking-[0.01em] leading-[0.94] text-white drop-shadow-[0_4px_14px_rgba(0,0,0,0.7)]"
+                        className="font-display font-black uppercase tracking-[0.01em] leading-[0.94] text-white"
                         style={{
                           fontSize: 'clamp(2.5rem, 5.2vw, 4.75rem)',
                           textWrap: 'balance',
+                          textShadow: '0 3px 14px rgba(0, 0, 0, 0.72)',
                         }}
                       >
                         {slide.headline}
@@ -390,7 +503,7 @@ export const Hero: React.FC<HeroProps> = ({
                       <button
                         type="button"
                         onClick={() => handleSlideCtaClick(slide)}
-                        className="btn-f1 bg-[#E10600] hover:bg-[#ff1e18] text-white px-8 py-3 font-display text-base sm:text-lg font-bold tracking-[0.08em] uppercase transition-colors duration-200 cursor-pointer shadow-[0_12px_30px_rgba(225,6,0,0.3)]"
+                        className="btn-f1 bg-[#E10600] hover:bg-[#ff1e18] text-white px-8 py-3 font-display text-base sm:text-lg font-bold tracking-[0.08em] uppercase transition-colors duration-200 cursor-pointer shadow-[0_8px_22px_rgba(225,6,0,0.28)]"
                       >
                         <span className="btn-f1-inner">{slide.cta_text || 'Explore Model'}</span>
                       </button>
@@ -413,6 +526,23 @@ export const Hero: React.FC<HeroProps> = ({
             );
           })}
         </div>
+
+        {/* Minimal Aesthetic Video Mute / Unmute Icon Button (No Visible Text) */}
+        {activeSlideHasVideo && (
+          <button
+            type="button"
+            onClick={toggleMute}
+            onMouseDown={(e) => e.stopPropagation()}
+            aria-label={isMuted ? 'Unmute hero video' : 'Mute hero video'}
+            className="absolute top-4 right-4 sm:top-6 sm:right-8 z-20 w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-[#08090B]/70 sm:bg-[#08090B]/55 sm:backdrop-blur-md border border-white/25 hover:border-white/60 hover:bg-[#08090B]/85 text-white/90 hover:text-white flex items-center justify-center transition-colors duration-200 shadow-[0_4px_14px_rgba(0,0,0,0.35)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+          >
+            {isMuted ? (
+              <VolumeX className="w-4 h-4" strokeWidth={1.85} />
+            ) : (
+              <Volume2 className="w-4 h-4" strokeWidth={1.85} />
+            )}
+          </button>
+        )}
 
         {/* Desktop Previous / Next Slide Controls */}
         {slides.length > 1 && (

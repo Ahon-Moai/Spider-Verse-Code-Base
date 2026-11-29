@@ -89,7 +89,9 @@ if ($id || $slug) {
         'sizes' => $sizes,
         'shortDescription' => $product['short_description'],
         'description' => $product['description'],
-        'inventoryQty' => (int)$product['inventory_qty']
+        'inventoryQty' => (int)$product['inventory_qty'],
+        'isBookable' => !empty($product['is_bookable']),
+        'is_bookable' => !empty($product['is_bookable']) ? 1 : 0
     ];
 
     jsonResponse($formattedProduct, 200);
@@ -403,7 +405,10 @@ $formattedList = array_map(function($p) use ($variantsByProduct, $imagesByProduc
         'scent_profile' => $scentProfile,
         'sizes' => $sizes,
         'shortDescription' => $p['short_description'],
-        'description' => $p['description'] ?? ''
+        'description' => $p['description'] ?? '',
+        'inventoryQty' => (int)($p['inventory_qty'] ?? 0),
+        'isBookable' => !empty($p['is_bookable']),
+        'is_bookable' => !empty($p['is_bookable']) ? 1 : 0
     ];
 }, $products);
 

@@ -21,7 +21,7 @@ export const BrandLogo: React.FC<BrandLogoProps> = ({
         className={`inline-flex items-stretch justify-center gap-3 sm:gap-5 select-none ${className}`}
       >
         <span className="bg-[#EC1D24] text-white px-3 sm:px-5 py-1.5 sm:py-2.5 flex items-center justify-center">
-          <span className="font-logo font-black uppercase text-[10vw] sm:text-[7.5vw] lg:text-[6vw] leading-[0.82] tracking-[-0.02em] scale-y-[1.06] whitespace-nowrap">
+          <span className="font-logo font-black uppercase text-[10vw] sm:text-[7.5vw] lg:text-[6vw] leading-[0.82] tracking-[0.045em] mr-[-0.045em] scale-y-[1.06] whitespace-nowrap">
             {firstWord}
           </span>
         </span>
@@ -40,7 +40,7 @@ export const BrandLogo: React.FC<BrandLogoProps> = ({
     return (
       <span className={`inline-flex items-stretch gap-1.5 select-none ${className}`}>
         <span className="bg-[#EC1D24] text-white px-1.5 py-0.5 flex items-center justify-center">
-          <span className="font-logo font-black uppercase text-[26px] leading-[0.84] tracking-[-0.02em] scale-y-[1.06] whitespace-nowrap">
+          <span className="font-logo font-black uppercase text-[26px] leading-[0.84] tracking-[0.045em] mr-[-0.045em] scale-y-[1.06] whitespace-nowrap">
             {firstWord}
           </span>
         </span>
@@ -59,7 +59,7 @@ export const BrandLogo: React.FC<BrandLogoProps> = ({
   return (
     <span className={`inline-flex items-stretch gap-1.5 select-none h-full ${className}`}>
       <span className="bg-[#EC1D24] text-white px-2 sm:px-2.5 pt-0 pb-0.5 flex items-center justify-center">
-        <span className="font-logo font-black uppercase text-[28px] sm:text-[32px] md:text-[36px] leading-[0.75] tracking-[-0.025em] scale-y-[1.06] whitespace-nowrap -mt-[2px]">
+        <span className="font-logo font-black uppercase text-[28px] sm:text-[32px] md:text-[36px] leading-[0.75] tracking-[0.045em] mr-[-0.045em] scale-y-[1.06] whitespace-nowrap -mt-[2px]">
           {firstWord}
         </span>
       </span>

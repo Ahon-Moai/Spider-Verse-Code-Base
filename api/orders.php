@@ -9,11 +9,20 @@ require_once __DIR__ . '/inventory_helpers.php';
 
 sendCorsAndHeaders();
 
-const REQUIRED_ADVANCE_BDT = 250.00;
-
 function isValidBangladeshPhone(string $phone): bool {
     $cleaned = preg_replace('/[\s\-()]/', '', trim($phone));
     return (bool)preg_match('/^(?:\+?88)?01[3-9][0-9]{8}$/', $cleaned);
+}
+
+function parseShippingSetting(array $settings, string $key, float $fallback, bool $emptyMeansZero = false): float {
+    if (!array_key_exists($key, $settings)) {
+        return $fallback;
+    }
+    $raw = trim((string)$settings[$key]);
+    if ($raw === '' || !is_numeric($raw)) {
+        return $emptyMeansZero ? 0.0 : $fallback;
+    }
+    return max(0.0, (float)$raw);
 }
 
 $db = Database::getConnection();
@@ -29,6 +38,8 @@ if ($method === 'GET') {
         SELECT
             id,
             order_number,
+            order_type,
+            advance_percentage,
             customer_name,
             customer_phone,
             whatsapp_number,
@@ -61,15 +72,21 @@ if ($method === 'GET') {
         jsonError('Order not found', 404);
     }
 
+    $orderType = (($order['order_type'] ?? 'standard') === 'booking') ? 'booking' : 'standard';
     $totalAmount = (float)($order['total_amount'] ?? 0);
-    $advanceAmount = isset($order['advance_amount']) ? (float)$order['advance_amount'] : REQUIRED_ADVANCE_BDT;
-    if ($advanceAmount <= 0) {
-        $advanceAmount = REQUIRED_ADVANCE_BDT;
-    }
-    $remainingCod = isset($order['remaining_cod_amount']) && (float)$order['remaining_cod_amount'] >= 0
-        ? (float)$order['remaining_cod_amount']
+    $deliveryFeeVal = (float)($order['delivery_fee'] ?? 0);
+    $advancePercentage = $orderType === 'booking'
+        ? (isset($order['advance_percentage']) && (float)$order['advance_percentage'] > 0 ? (float)$order['advance_percentage'] : 30.0)
+        : 0.0;
+    $advanceAmount = isset($order['advance_amount']) && $order['advance_amount'] !== null
+        ? max(0.00, (float)$order['advance_amount'])
+        : ($orderType === 'booking' ? round($totalAmount * 0.30, 2) : max(0.00, $deliveryFeeVal));
+    $remainingCod = isset($order['remaining_cod_amount']) && $order['remaining_cod_amount'] !== null
+        ? max(0.00, (float)$order['remaining_cod_amount'])
         : max(0.00, $totalAmount - $advanceAmount);
 
+    $order['order_type'] = $orderType;
+    $order['advance_percentage'] = $advancePercentage;
     $order['advance_amount'] = $advanceAmount;
     $order['remaining_cod_amount'] = $remainingCod;
     $order['payment_verification_status'] = $order['payment_verification_status'] ?: 'pending_verification';
@@ -89,8 +106,13 @@ if ($method === 'GET') {
     $input = getJsonInput();
     $action = sanitizeString($_GET['action'] ?? $input['action'] ?? '');
 
-    // Server-side Quote & Validation (Pricing, Delivery, Coupon, Stock, Advance)
+    // Server-side Quote & Validation (Pricing, Delivery, Coupon, Stock, Booking / Delivery Advance)
     if ($action === 'quote') {
+        $orderType = strtolower(trim((string)($input['order_type'] ?? 'standard')));
+        if (!in_array($orderType, ['standard', 'booking'], true)) {
+            jsonError('Invalid order type.', 400);
+        }
+
         $cityZone = sanitizeString($input['city_zone'] ?? 'outside_dhaka');
         $couponCode = sanitizeString($input['coupon_code'] ?? null);
         $itemsInput = $input['items'] ?? [];
@@ -98,9 +120,9 @@ if ($method === 'GET') {
         $setStmt = $db->query("SELECT setting_key, setting_value FROM store_settings");
         $settings = $setStmt->fetchAll(PDO::FETCH_KEY_PAIR) ?: [];
 
-        $feeDhaka = (float)($settings['shipping_fee_dhaka'] ?? 70);
-        $feeOutside = (float)($settings['shipping_fee_outside_dhaka'] ?? 130);
-        $freeThreshold = (float)($settings['free_shipping_threshold'] ?? 3000);
+        $feeDhaka = parseShippingSetting($settings, 'shipping_fee_dhaka', 70.0);
+        $feeOutside = parseShippingSetting($settings, 'shipping_fee_outside_dhaka', 130.0);
+        $freeThreshold = parseShippingSetting($settings, 'free_shipping_threshold', 3000.0, true);
 
         $subtotal = 0.00;
         $validatedItems = [];
@@ -114,10 +136,18 @@ if ($method === 'GET') {
 
                 if (!$productId || !$size) continue;
 
-                $pStmt = $db->prepare("SELECT id, name, brand, starting_price, inventory_qty FROM products WHERE id = ? LIMIT 1");
+                $pStmt = $db->prepare("SELECT id, name, brand, starting_price, inventory_qty, is_bookable FROM products WHERE id = ? AND status = 'published' LIMIT 1");
                 $pStmt->execute([$productId]);
                 $prod = $pStmt->fetch();
                 if (!$prod) continue;
+
+                $isBookableProd = !empty($prod['is_bookable']);
+                if ($orderType === 'booking' && !$isBookableProd) {
+                    jsonError("{$prod['name']} is not available for pre-order booking.", 400);
+                }
+                if ($orderType === 'standard' && $isBookableProd) {
+                    jsonError("{$prod['name']} is a pre-order product and must be booked via Book Now.", 400);
+                }
 
                 $vStmt = $db->prepare("SELECT id, price, stock_qty FROM product_variants WHERE product_id = ? AND size = ? LIMIT 1");
                 $vStmt->execute([$productId, $size]);
@@ -151,46 +181,61 @@ if ($method === 'GET') {
             }
         }
 
-        $isOutsideZone = in_array(strtolower($cityZone), ['outside_dhaka', 'outside_chittagong'], true);
-        $deliveryFee = $isOutsideZone ? $feeOutside : $feeDhaka;
-        if ($subtotal <= 0 || $subtotal >= $freeThreshold) {
+        if ($orderType === 'booking') {
             $deliveryFee = 0.00;
-        }
-
-        $discount = 0.00;
-        $couponApplied = false;
-        $appliedCode = null;
-        $couponError = null;
-
-        if ($couponCode) {
-            $normalizedCode = strtoupper(trim($couponCode));
-            $cStmt = $db->prepare("SELECT * FROM coupons WHERE code = ? AND is_active = 1 LIMIT 1");
-            $cStmt->execute([$normalizedCode]);
-            $coupon = $cStmt->fetch();
-
-            if (!$coupon) {
-                $couponError = 'Invalid or inactive coupon code.';
-            } elseif (!empty($coupon['expiry_date']) && strtotime($coupon['expiry_date']) < time()) {
-                $couponError = 'This coupon code has expired.';
-            } elseif ($subtotal < (float)$coupon['min_spend']) {
-                $minSpendFormatted = number_format((float)$coupon['min_spend'], 0);
-                $couponError = "Minimum spend of ৳ {$minSpendFormatted} required for code {$normalizedCode}.";
-            } else {
-                if ($coupon['discount_type'] === 'percent') {
-                    $discount = round(($subtotal * (float)$coupon['discount_value']) / 100, 2);
-                } else {
-                    $discount = min($subtotal, (float)$coupon['discount_value']);
-                }
-                $couponApplied = true;
-                $appliedCode = $normalizedCode;
+            $discount = 0.00;
+            $couponApplied = false;
+            $appliedCode = null;
+            $couponError = null;
+            $totalAmount = round(max(0, $subtotal), 2);
+            $advancePercentage = 30.00;
+            $advanceAmount = round($totalAmount * 0.30, 2);
+            $remainingCodAmount = round(max(0.00, $totalAmount - $advanceAmount), 2);
+        } else {
+            $isOutsideZone = in_array(strtolower($cityZone), ['outside_dhaka', 'outside_chittagong'], true);
+            $deliveryFee = $isOutsideZone ? $feeOutside : $feeDhaka;
+            if ($subtotal <= 0 || ($freeThreshold > 0 && $subtotal >= $freeThreshold)) {
+                $deliveryFee = 0.00;
             }
-        }
 
-        $totalAmount = max(0, ($subtotal - $discount)) + $deliveryFee;
-        $advanceAmount = REQUIRED_ADVANCE_BDT;
-        $remainingCodAmount = round(max(0.00, $totalAmount - $advanceAmount), 2);
+            $discount = 0.00;
+            $couponApplied = false;
+            $appliedCode = null;
+            $couponError = null;
+
+            if ($couponCode) {
+                $normalizedCode = strtoupper(trim($couponCode));
+                $cStmt = $db->prepare("SELECT * FROM coupons WHERE code = ? AND is_active = 1 LIMIT 1");
+                $cStmt->execute([$normalizedCode]);
+                $coupon = $cStmt->fetch();
+
+                if (!$coupon) {
+                    $couponError = 'Invalid or inactive coupon code.';
+                } elseif (!empty($coupon['expiry_date']) && strtotime($coupon['expiry_date']) < time()) {
+                    $couponError = 'This coupon code has expired.';
+                } elseif ($subtotal < (float)$coupon['min_spend']) {
+                    $minSpendFormatted = number_format((float)$coupon['min_spend'], 0);
+                    $couponError = "Minimum spend of ৳ {$minSpendFormatted} required for code {$normalizedCode}.";
+                } else {
+                    if ($coupon['discount_type'] === 'percent') {
+                        $discount = round(($subtotal * (float)$coupon['discount_value']) / 100, 2);
+                    } else {
+                        $discount = min($subtotal, (float)$coupon['discount_value']);
+                    }
+                    $couponApplied = true;
+                    $appliedCode = $normalizedCode;
+                }
+            }
+
+            $totalAmount = round(max(0, ($subtotal - $discount)) + $deliveryFee, 2);
+            $advancePercentage = 0.00;
+            $advanceAmount = round(min($totalAmount, max(0.00, $deliveryFee)), 2);
+            $remainingCodAmount = round(max(0.00, $totalAmount - $advanceAmount), 2);
+        }
 
         jsonResponse([
+            'order_type' => $orderType,
+            'advance_percentage' => $advancePercentage,
             'items' => $validatedItems,
             'subtotal' => $subtotal,
             'discount' => $discount,
@@ -208,6 +253,11 @@ if ($method === 'GET') {
         ], 200);
     }
 
+    $orderType = strtolower(trim((string)($input['order_type'] ?? 'standard')));
+    if (!in_array($orderType, ['standard', 'booking'], true)) {
+        jsonError('Invalid order type.', 400);
+    }
+
     $customerName = sanitizeString($input['customer_name'] ?? '');
     $customerPhone = sanitizeString($input['customer_phone'] ?? '');
     $whatsappNumber = sanitizeString($input['whatsapp_number'] ?? '');
@@ -219,7 +269,7 @@ if ($method === 'GET') {
 
     // Advance payment verification fields
     $rawPaymentMethod = strtolower(trim((string)($input['payment_method'] ?? '')));
-    $paymentMethod = in_array($rawPaymentMethod, ['bkash', 'nagad', 'bank_transfer'], true) ? $rawPaymentMethod : '';
+    $paymentMethod = in_array($rawPaymentMethod, ['bkash', 'nagad', 'bank_transfer', 'cod'], true) ? $rawPaymentMethod : '';
     $senderNumber = sanitizeString($input['sender_number'] ?? '');
     $transactionRef = sanitizeString($input['transaction_id'] ?? $input['transaction_ref'] ?? '');
     $paymentNote = sanitizeString($input['payment_note'] ?? '');
@@ -232,7 +282,7 @@ if ($method === 'GET') {
         jsonError('Please enter your full name.', 400);
     }
     if (empty($customerPhone) || !isValidBangladeshPhone($customerPhone)) {
-        jsonError('Please enter a valid Bangladeshi phone number (e.g. 01700000000).', 400);
+        jsonError('Please enter a valid Bangladeshi phone / WhatsApp number (e.g. 01700000000).', 400);
     }
     if (!empty($whatsappNumber) && !isValidBangladeshPhone($whatsappNumber)) {
         jsonError('Please enter a valid Bangladeshi WhatsApp number (e.g. 01700000000).', 400);
@@ -240,23 +290,6 @@ if ($method === 'GET') {
     if (empty($shippingAddress) || strlen($shippingAddress) < 5) {
         jsonError('Please enter your complete delivery address.', 400);
     }
-    if (empty($paymentMethod)) {
-        jsonError('Please select a valid advance payment method (bKash, Nagad, or Bank Transfer).', 400);
-    }
-
-    if ($paymentMethod === 'bkash' || $paymentMethod === 'nagad') {
-        if (empty($senderNumber) || !isValidBangladeshPhone($senderNumber)) {
-            jsonError('Please enter a valid 11-digit Bangladeshi sender mobile number for your ' . ($paymentMethod === 'bkash' ? 'bKash' : 'Nagad') . ' transfer.', 400);
-        }
-        if (empty($transactionRef) || strlen(trim($transactionRef)) < 3) {
-            jsonError('Please enter the Transaction ID from your ' . ($paymentMethod === 'bkash' ? 'bKash' : 'Nagad') . ' payment.', 400);
-        }
-    } else {
-        if (empty($transactionRef) || strlen(trim($transactionRef)) < 3) {
-            jsonError('Please enter your Bank Transfer Reference or Transaction ID.', 400);
-        }
-    }
-
     if (empty($itemsInput) || !is_array($itemsInput)) {
         jsonError('Cart is empty', 400);
     }
@@ -271,8 +304,23 @@ if ($method === 'GET') {
             $existingItemsStmt->execute([$existingOrder['id']]);
             $existingItems = $existingItemsStmt->fetchAll();
 
+            $existingType = (($existingOrder['order_type'] ?? 'standard') === 'booking') ? 'booking' : 'standard';
+            $existingTotal = (float)$existingOrder['total_amount'];
+            $existingDelivery = (float)$existingOrder['delivery_fee'];
+            $existingAdvPct = $existingType === 'booking'
+                ? (isset($existingOrder['advance_percentage']) && (float)$existingOrder['advance_percentage'] > 0 ? (float)$existingOrder['advance_percentage'] : 30.0)
+                : 0.0;
+            $existingAdvance = isset($existingOrder['advance_amount']) && $existingOrder['advance_amount'] !== null
+                ? max(0.00, (float)$existingOrder['advance_amount'])
+                : ($existingType === 'booking' ? round($existingTotal * 0.30, 2) : max(0.00, $existingDelivery));
+            $existingRemaining = isset($existingOrder['remaining_cod_amount']) && $existingOrder['remaining_cod_amount'] !== null
+                ? max(0.00, (float)$existingOrder['remaining_cod_amount'])
+                : max(0.00, $existingTotal - $existingAdvance);
+
             jsonResponse([
                 'order_number' => $existingOrder['order_number'],
+                'order_type' => $existingType,
+                'advance_percentage' => $existingAdvPct,
                 'customer_name' => $existingOrder['customer_name'],
                 'customer_phone' => $existingOrder['customer_phone'],
                 'whatsapp_number' => $existingOrder['whatsapp_number'] ?? '',
@@ -281,10 +329,10 @@ if ($method === 'GET') {
                 'city_zone' => $existingOrder['city_zone'],
                 'subtotal' => (float)$existingOrder['subtotal'],
                 'discount' => (float)$existingOrder['discount'],
-                'delivery_fee' => (float)$existingOrder['delivery_fee'],
-                'total_amount' => (float)$existingOrder['total_amount'],
-                'advance_amount' => (float)($existingOrder['advance_amount'] ?? REQUIRED_ADVANCE_BDT),
-                'remaining_cod_amount' => (float)($existingOrder['remaining_cod_amount'] ?? max(0.00, (float)$existingOrder['total_amount'] - REQUIRED_ADVANCE_BDT)),
+                'delivery_fee' => $existingDelivery,
+                'total_amount' => $existingTotal,
+                'advance_amount' => $existingAdvance,
+                'remaining_cod_amount' => $existingRemaining,
                 'payment_method' => $existingOrder['payment_method'],
                 'sender_number' => $existingOrder['sender_number'] ?? '',
                 'transaction_ref' => $existingOrder['transaction_ref'] ?? '',
@@ -297,28 +345,13 @@ if ($method === 'GET') {
         }
     }
 
-    // Prevent duplicate active orders using the exact same transaction reference
-    $txCheckStmt = $db->prepare("
-        SELECT id, order_number
-        FROM orders
-        WHERE payment_method = ?
-          AND LOWER(TRIM(transaction_ref)) = LOWER(TRIM(?))
-          AND COALESCE(payment_verification_status, 'pending_verification') != 'rejected'
-          AND order_status != 'cancelled'
-        LIMIT 1
-    ");
-    $txCheckStmt->execute([$paymentMethod, $transactionRef]);
-    if ($txCheckStmt->fetch()) {
-        jsonError('This Transaction ID / Reference has already been submitted for an active order. Please check your transaction details.', 409);
-    }
-
-    // Fetch store settings for shipping rules
+    // Fetch store settings for location-based shipping & advance rules
     $setStmt = $db->query("SELECT setting_key, setting_value FROM store_settings");
     $settings = $setStmt->fetchAll(PDO::FETCH_KEY_PAIR) ?: [];
 
-    $feeDhaka = (float)($settings['shipping_fee_dhaka'] ?? 70);
-    $feeOutside = (float)($settings['shipping_fee_outside_dhaka'] ?? 130);
-    $freeThreshold = (float)($settings['free_shipping_threshold'] ?? 3000);
+    $feeDhaka = parseShippingSetting($settings, 'shipping_fee_dhaka', 70.0);
+    $feeOutside = parseShippingSetting($settings, 'shipping_fee_outside_dhaka', 130.0);
+    $freeThreshold = parseShippingSetting($settings, 'free_shipping_threshold', 3000.0, true);
 
     // SERVER-SIDE PRICE & ITEM VALIDATION
     $subtotal = 0.00;
@@ -330,38 +363,56 @@ if ($method === 'GET') {
         $qty = (int)($item['quantity'] ?? 1);
 
         if (!$productId || !$size || $qty <= 0) {
-            jsonError('Invalid item payload in cart', 400);
+            jsonError('Invalid item payload in order', 400);
         }
 
         // Get product
-        $pStmt = $db->prepare("SELECT id, name, brand FROM products WHERE id = ? LIMIT 1");
+        $pStmt = $db->prepare("SELECT id, name, brand, starting_price, inventory_qty, is_bookable FROM products WHERE id = ? AND status = 'published' LIMIT 1");
         $pStmt->execute([$productId]);
         $prod = $pStmt->fetch();
         if (!$prod) {
             jsonError("Product $productId not found or unavailable", 400);
         }
 
-        // Get variant price from DB
+        $isBookableProd = !empty($prod['is_bookable']);
+        if ($orderType === 'booking' && !$isBookableProd) {
+            jsonError("{$prod['name']} is not available for pre-order booking.", 400);
+        }
+        if ($orderType === 'standard' && $isBookableProd) {
+            jsonError("{$prod['name']} is a pre-order booking product. Please use Book Now on the product page.", 400);
+        }
+
+        // Get variant price from DB (or base product price only if product has zero variants configured)
         $vStmt = $db->prepare("SELECT id, price, stock_qty FROM product_variants WHERE product_id = ? AND size = ? LIMIT 1");
         $vStmt->execute([$productId, $size]);
         $variant = $vStmt->fetch();
 
         if (!$variant) {
-            jsonError("Variant $size for product {$prod['name']} not found", 400);
+            $cntStmt = $db->prepare("SELECT COUNT(*) FROM product_variants WHERE product_id = ?");
+            $cntStmt->execute([$productId]);
+            $variantCount = (int)$cntStmt->fetchColumn();
+            if ($variantCount > 0) {
+                jsonError("Variant $size for product {$prod['name']} not found", 400);
+            }
+            $unitPrice = (float)$prod['starting_price'];
+            $availableStock = (int)$prod['inventory_qty'];
+            $variantId = null;
+        } else {
+            $unitPrice = (float)$variant['price'];
+            $availableStock = (int)$variant['stock_qty'];
+            $variantId = $variant['id'];
         }
 
-        $availableStock = (int)$variant['stock_qty'];
         if ($availableStock > 0 && $qty > $availableStock) {
             jsonError("Requested quantity ($qty) exceeds available stock ($availableStock) for {$prod['name']} ({$size})", 400);
         }
 
-        $unitPrice = (float)$variant['price'];
         $lineTotal = $unitPrice * $qty;
         $subtotal += $lineTotal;
 
         $validatedItems[] = [
             'product_id' => $prod['id'],
-            'variant_id' => $variant['id'],
+            'variant_id' => $variantId,
             'product_name' => $prod['name'],
             'brand_name' => $prod['brand'],
             'selected_size' => $size,
@@ -371,36 +422,100 @@ if ($method === 'GET') {
         ];
     }
 
-    // Calculate delivery fee
-    $isOutsideZone = in_array(strtolower($cityZone), ['outside_dhaka', 'outside_chittagong'], true);
-    $deliveryFee = $isOutsideZone ? $feeOutside : $feeDhaka;
-    if ($subtotal >= $freeThreshold) {
+    if ($orderType === 'booking') {
+        if ($subtotal <= 0) {
+            jsonError('Booking product price must be greater than zero.', 400);
+        }
         $deliveryFee = 0.00;
-    }
+        $discount = 0.00;
+        $totalAmount = round($subtotal, 2);
+        $advancePercentage = 30.00;
+        $advanceAmount = round($totalAmount * 0.30, 2);
+        $remainingCodAmount = round(max(0.00, $totalAmount - $advanceAmount), 2);
 
-    // Calculate coupon discount
-    $discount = 0.00;
-    if ($couponCode) {
-        $cStmt = $db->prepare("SELECT * FROM coupons WHERE code = ? AND is_active = 1 LIMIT 1");
-        $cStmt->execute([strtoupper(trim($couponCode))]);
-        $coupon = $cStmt->fetch();
+        if (isset($input['advance_percentage']) && abs((float)$input['advance_percentage'] - 30.0) > 0.01) {
+            jsonError('Invalid booking advance percentage.', 400);
+        }
+        if (isset($input['advance_amount']) && abs((float)$input['advance_amount'] - $advanceAmount) > 0.05) {
+            jsonError('Booking advance amount mismatch detected. Please refresh and try again.', 400);
+        }
+        if (isset($input['total_amount']) && abs((float)$input['total_amount'] - $totalAmount) > 0.05) {
+            jsonError('Booking product total mismatch detected. Please refresh and try again.', 400);
+        }
+    } else {
+        // Calculate location-based delivery fee
+        $isOutsideZone = in_array(strtolower($cityZone), ['outside_dhaka', 'outside_chittagong'], true);
+        $deliveryFee = $isOutsideZone ? $feeOutside : $feeDhaka;
+        if ($freeThreshold > 0 && $subtotal >= $freeThreshold) {
+            $deliveryFee = 0.00;
+        }
 
-        $isNotExpired = !$coupon || empty($coupon['expiry_date']) || strtotime($coupon['expiry_date']) >= time();
-        if ($coupon && $isNotExpired && $subtotal >= (float)$coupon['min_spend']) {
-            if ($coupon['discount_type'] === 'percent') {
-                $discount = round(($subtotal * (float)$coupon['discount_value']) / 100, 2);
-            } else {
-                $discount = min($subtotal, (float)$coupon['discount_value']);
+        // Calculate coupon discount
+        $discount = 0.00;
+        if ($couponCode) {
+            $cStmt = $db->prepare("SELECT * FROM coupons WHERE code = ? AND is_active = 1 LIMIT 1");
+            $cStmt->execute([strtoupper(trim($couponCode))]);
+            $coupon = $cStmt->fetch();
+
+            $isNotExpired = !$coupon || empty($coupon['expiry_date']) || strtotime($coupon['expiry_date']) >= time();
+            if ($coupon && $isNotExpired && $subtotal >= (float)$coupon['min_spend']) {
+                if ($coupon['discount_type'] === 'percent') {
+                    $discount = round(($subtotal * (float)$coupon['discount_value']) / 100, 2);
+                } else {
+                    $discount = min($subtotal, (float)$coupon['discount_value']);
+                }
             }
         }
+
+        // Server-authoritative totals and location-based delivery advance deduction
+        $totalAmount = round(max(0, ($subtotal - $discount)) + $deliveryFee, 2);
+        $advancePercentage = 0.00;
+        $advanceAmount = round(min($totalAmount, max(0.00, $deliveryFee)), 2);
+        $remainingCodAmount = round(max(0.00, $totalAmount - $advanceAmount), 2);
     }
 
-    // Server-authoritative totals and mandatory ৳250 advance deduction
-    $totalAmount = round(max(0, ($subtotal - $discount)) + $deliveryFee, 2);
-    $advanceAmount = REQUIRED_ADVANCE_BDT;
-    $remainingCodAmount = round(max(0.00, $totalAmount - $advanceAmount), 2);
-    $paymentVerificationStatus = 'pending_verification';
     $paymentStatus = 'unpaid';
+
+    if ($advanceAmount > 0) {
+        if (!in_array($paymentMethod, ['bkash', 'nagad', 'bank_transfer'], true)) {
+            jsonError('Please select a valid advance payment method (bKash, Nagad, or Bank Transfer).', 400);
+        }
+
+        if ($paymentMethod === 'bkash' || $paymentMethod === 'nagad') {
+            if (empty($senderNumber) || !isValidBangladeshPhone($senderNumber)) {
+                jsonError('Please enter a valid 11-digit Bangladeshi sender mobile number for your ' . ($paymentMethod === 'bkash' ? 'bKash' : 'Nagad') . ' transfer.', 400);
+            }
+            if (empty($transactionRef) || strlen(trim($transactionRef)) < 3) {
+                jsonError('Please enter the Transaction ID from your ' . ($paymentMethod === 'bkash' ? 'bKash' : 'Nagad') . ' payment.', 400);
+            }
+        } else {
+            if (empty($transactionRef) || strlen(trim($transactionRef)) < 3) {
+                jsonError('Please enter your Bank Transfer Reference or Transaction ID.', 400);
+            }
+        }
+
+        // Prevent duplicate active orders using the exact same transaction reference
+        $txCheckStmt = $db->prepare("
+            SELECT id, order_number
+            FROM orders
+            WHERE payment_method = ?
+              AND LOWER(TRIM(transaction_ref)) = LOWER(TRIM(?))
+              AND COALESCE(payment_verification_status, 'pending_verification') != 'rejected'
+              AND order_status != 'cancelled'
+            LIMIT 1
+        ");
+        $txCheckStmt->execute([$paymentMethod, $transactionRef]);
+        if ($txCheckStmt->fetch()) {
+            jsonError('This Transaction ID / Reference has already been submitted for an active order. Please check your transaction details.', 409);
+        }
+
+        $paymentVerificationStatus = 'pending_verification';
+    } else {
+        $paymentMethod = 'cod';
+        $senderNumber = '';
+        $transactionRef = '';
+        $paymentVerificationStatus = 'verified';
+    }
 
     // DATABASE TRANSACTION
     try {
@@ -426,10 +541,12 @@ if ($method === 'GET') {
         $randomSuffix = strtoupper(bin2hex(random_bytes(3)));
         $orderNumber = "ORD-$year-$randomSuffix";
 
-        // 3. Insert Order (strictly awaiting manual admin payment verification)
+        // 3. Insert Order (strictly awaiting manual admin payment verification when advance > 0)
         $ordStmt = $db->prepare("
             INSERT INTO orders (
                 order_number,
+                order_type,
+                advance_percentage,
                 customer_id,
                 customer_name,
                 customer_phone,
@@ -451,10 +568,12 @@ if ($method === 'GET') {
                 payment_verification_status,
                 idempotency_key,
                 order_status
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')
         ");
         $ordStmt->execute([
             $orderNumber,
+            $orderType,
+            $advancePercentage,
             $customerId,
             $customerName,
             $customerPhone,
@@ -471,7 +590,7 @@ if ($method === 'GET') {
             $paymentMethod,
             $senderNumber ?: null,
             $paymentStatus,
-            $transactionRef,
+            $transactionRef ?: null,
             $paymentNote ?: null,
             $paymentVerificationStatus,
             $idempotencyKey ?: null
@@ -496,13 +615,22 @@ if ($method === 'GET') {
                 $vItem['line_total']
             ]);
 
-            $stockDeductVar->execute([$vItem['quantity'], $vItem['quantity'], $vItem['variant_id']]);
+            if (!empty($vItem['variant_id'])) {
+                $stockDeductVar->execute([$vItem['quantity'], $vItem['quantity'], $vItem['variant_id']]);
+            }
             $stockDeductProd->execute([$vItem['quantity'], $vItem['quantity'], $vItem['product_id']]);
             $logIns->execute([$vItem['product_id'], $vItem['variant_id'], -$vItem['quantity']]);
         }
 
         // 5. Status History
-        $histNote = "Order submitted with ৳250 {$paymentMethod} advance (Ref: {$transactionRef}) — Pending Verification";
+        $advFormatted = number_format($advanceAmount, 0);
+        if ($orderType === 'booking') {
+            $histNote = "Pre-order booking submitted with 30% {$paymentMethod} advance (৳{$advFormatted}, Ref: {$transactionRef}) — Pending Verification";
+        } else {
+            $histNote = $advanceAmount > 0
+                ? "Order submitted with ৳{$advFormatted} {$paymentMethod} delivery advance (Ref: {$transactionRef}) — Pending Verification"
+                : "Order submitted with Cash on Delivery (৳0 advance required)";
+        }
         $histStmt = $db->prepare("INSERT INTO order_status_history (order_id, old_status, new_status, note, changed_by) VALUES (?, NULL, 'pending', ?, 'customer')");
         $histStmt->execute([$orderId, $histNote]);
 
@@ -510,6 +638,8 @@ if ($method === 'GET') {
 
         jsonResponse([
             'order_number' => $orderNumber,
+            'order_type' => $orderType,
+            'advance_percentage' => $advancePercentage,
             'customer_name' => $customerName,
             'customer_phone' => $customerPhone,
             'whatsapp_number' => $whatsappNumber,
@@ -530,7 +660,9 @@ if ($method === 'GET') {
             'payment_rejection_reason' => null,
             'status' => 'pending',
             'items' => $validatedItems
-        ], 201, 'Order submitted and awaiting advance payment verification');
+        ], 201, $orderType === 'booking'
+            ? 'Booking submitted and awaiting 30% advance payment verification'
+            : ($advanceAmount > 0 ? 'Order submitted and awaiting advance payment verification' : 'Order submitted successfully'));
 
     } catch (\Exception $e) {
         if ($db->inTransaction()) {

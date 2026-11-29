@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Search, X, ArrowRight } from 'lucide-react';
 import { FragranceProduct } from '../types';
+import { isProductBookable } from '../utils/advancePayment';
 
 interface SearchModalProps {
   isOpen: boolean;
@@ -149,9 +150,16 @@ export const SearchModal: React.FC<SearchModalProps> = ({
                         />
                       </div>
                       <div className="flex-1 min-w-0">
-                        <span className="text-[10px] font-mono tracking-[0.14em] text-[#9CA3AF] uppercase block truncate">
-                          {item.brand}
-                        </span>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[10px] font-mono tracking-[0.14em] text-[#9CA3AF] uppercase block truncate">
+                            {item.brand}
+                          </span>
+                          {isProductBookable(item) && (
+                            <span className="text-[9px] font-mono uppercase bg-[#E10600] text-white px-1.5 py-0.5 shrink-0">
+                              Pre-Order
+                            </span>
+                          )}
+                        </div>
                         <h5 className="font-display text-base font-bold uppercase text-white truncate group-hover:text-[#E10600] transition-colors">
                           {item.name}
                         </h5>
@@ -211,9 +219,16 @@ export const SearchModal: React.FC<SearchModalProps> = ({
                         />
                       </div>
                       <div className="min-w-0">
-                        <span className="text-[10px] font-mono tracking-[0.14em] text-[#9CA3AF] uppercase block">
-                          {item.brand}
-                        </span>
+                        <div className="flex items-center gap-2">
+                          <span className="text-[10px] font-mono tracking-[0.14em] text-[#9CA3AF] uppercase block">
+                            {item.brand}
+                          </span>
+                          {isProductBookable(item) && (
+                            <span className="text-[9px] font-mono uppercase bg-[#E10600] text-white px-1.5 py-0.5">
+                              Pre-Order
+                            </span>
+                          )}
+                        </div>
                         <h4 className="font-display text-base font-bold uppercase text-white truncate group-hover:text-[#E10600] transition-colors">
                           {item.name}
                         </h4>
