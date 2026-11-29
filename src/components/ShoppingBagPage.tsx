@@ -16,6 +16,11 @@ import {
   getItemMaxStock,
   getShippingConfig,
 } from '../utils/checkout';
+import {
+  BOOKING_ADVANCE_PERCENTAGE,
+  computeBookingAdvanceSplit,
+  isProductBookable,
+} from '../utils/advancePayment';
 
 interface ShoppingBagPageProps {
   items: CartItem[];
@@ -60,6 +65,7 @@ export const ShoppingBagPage: React.FC<ShoppingBagPageProps> = ({
   }, [appliedCoupon]);
 
   const { currencySymbol } = getShippingConfig(storeSettings);
+  const hasBookableItems = items.some((it) => isProductBookable(it.product));
 
   useEffect(() => {
     let active = true;
@@ -69,6 +75,7 @@ export const ShoppingBagPage: React.FC<ShoppingBagPageProps> = ({
     }
 
     fetchOrderQuote({
+      order_type: hasBookableItems ? 'booking' : 'standard',
       city_zone: 'outside_dhaka',
       coupon_code: appliedCoupon || undefined,
       items: items.map((it) => ({
@@ -92,7 +99,7 @@ export const ShoppingBagPage: React.FC<ShoppingBagPageProps> = ({
     return () => {
       active = false;
     };
-  }, [items, appliedCoupon, currencySymbol]);
+  }, [items, hasBookableItems, appliedCoupon, currencySymbol]);
 
   const totalItemCount = items.reduce((sum, item) => sum + item.quantity, 0);
   const localSubtotal = items.reduce(
@@ -103,6 +110,7 @@ export const ShoppingBagPage: React.FC<ShoppingBagPageProps> = ({
   const subtotal = quote ? quote.subtotal : localSubtotal;
   const discount = quote ? quote.discount : 0;
   const finalTotal = Math.max(0, subtotal - discount);
+  const bookingEstimate = computeBookingAdvanceSplit(finalTotal, BOOKING_ADVANCE_PERCENTAGE);
 
   const handleApplyCoupon = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -119,6 +127,7 @@ export const ShoppingBagPage: React.FC<ShoppingBagPageProps> = ({
     setCouponFeedback(null);
     try {
       const res = await fetchOrderQuote({
+        order_type: hasBookableItems ? 'booking' : 'standard',
         city_zone: 'outside_dhaka',
         coupon_code: cleaned,
         items: items.map((it) => ({
@@ -307,10 +316,17 @@ export const ShoppingBagPage: React.FC<ShoppingBagPageProps> = ({
                       <div className="flex-1 min-w-0 w-full space-y-3">
                         <div className="flex items-start justify-between gap-4">
                           <div className="min-w-0">
-                            <p className="font-mono text-[10px] tracking-[0.14em] uppercase text-zinc-500 truncate">
-                              {item.product.brand}
-                              {item.product.category ? ` · ${item.product.category}` : ''}
-                            </p>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <p className="font-mono text-[10px] tracking-[0.14em] uppercase text-zinc-500 truncate">
+                                {item.product.brand}
+                                {item.product.category ? ` · ${item.product.category}` : ''}
+                              </p>
+                              {isProductBookable(item.product) && (
+                                <span className="bg-[#E10600] text-white font-mono text-[9px] font-bold uppercase tracking-wider px-2 py-0.5 shrink-0">
+                                  Pre-Order · {BOOKING_ADVANCE_PERCENTAGE}% Adv
+                                </span>
+                              )}
+                            </div>
                             <a
                               href={`/products/${item.product.slug || item.product.id}`}
                               onClick={(e) => {
@@ -523,6 +539,31 @@ export const ShoppingBagPage: React.FC<ShoppingBagPageProps> = ({
                       {currencySymbol} {finalTotal.toLocaleString()}
                     </span>
                   </div>
+
+                  {hasBookableItems && (
+                    <div className="mt-2 bg-[#FAF9F6] border border-[#E10600]/35 p-3.5 space-y-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-[#E10600]">
+                          Pre-Order · {BOOKING_ADVANCE_PERCENTAGE}% Advance Eligible
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between text-[#08090B]">
+                        <span>Est. {BOOKING_ADVANCE_PERCENTAGE}% Advance (Products)</span>
+                        <span className="font-mono font-bold text-[#E10600] tabular-nums">
+                          {currencySymbol} {bookingEstimate.advanceAmount.toLocaleString()}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between text-zinc-600">
+                        <span>Remaining Balance</span>
+                        <span className="font-mono font-semibold tabular-nums">
+                          {currencySymbol} {bookingEstimate.remainingCodAmount.toLocaleString()}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-zinc-500 leading-snug pt-1">
+                        Select 30% Advance Payment on the Checkout page to confirm your pre-order. Delivery charge applies at checkout.
+                      </p>
+                    </div>
+                  )}
                 </div>
 
                 {/* Primary CTA */}

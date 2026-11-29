@@ -479,7 +479,7 @@ export const OrderConfirmationPage: React.FC<OrderConfirmationPageProps> = ({
                 </div>
               )}
 
-              {!isBookingOrder && (
+              {(!isBookingOrder || Number(order.delivery_fee || 0) > 0) && (
                 <div className="flex justify-between text-zinc-600">
                   <span>Delivery Charge</span>
                   <span className="font-mono font-medium text-[#08090B] tabular-nums">

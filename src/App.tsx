@@ -32,7 +32,6 @@ import {
   getErrorMessage,
 } from './services/api';
 import { getItemMaxStock } from './utils/checkout';
-import { isProductBookable } from './utils/advancePayment';
 
 const CART_STORAGE_KEY = 'spiderverse_cart_v1';
 const COUPON_STORAGE_KEY = 'spiderverse_coupon_v1';
@@ -201,32 +200,27 @@ export default function App() {
 
       if (liveProducts && liveProducts.length > 0) {
         setProducts(liveProducts);
-        // Sync persisted cart items with fresh product metadata (prices & stock) and exclude bookable items
+        // Sync persisted cart items with fresh product metadata (prices & stock)
         setCart((prevCart) =>
-          prevCart
-            .map((cartItem) => {
-              const freshProduct = liveProducts.find((p) => p.id === cartItem.product.id);
-              if (freshProduct && isProductBookable(freshProduct)) {
-                return null;
-              }
-              if (!freshProduct) return cartItem;
-              const freshVariant = freshProduct.sizes?.find(
-                (s) => s.size === cartItem.selectedSize
-              );
-              const updatedPrice = freshVariant ? freshVariant.price : cartItem.price;
-              const maxStock = getItemMaxStock(freshProduct, cartItem.selectedSize);
-              const clampedQty =
-                maxStock !== null && cartItem.quantity > maxStock
-                  ? maxStock
-                  : cartItem.quantity;
-              return {
-                ...cartItem,
-                product: freshProduct,
-                price: updatedPrice,
-                quantity: Math.max(1, clampedQty),
-              };
-            })
-            .filter(Boolean) as CartItem[]
+          prevCart.map((cartItem) => {
+            const freshProduct = liveProducts.find((p) => p.id === cartItem.product.id);
+            if (!freshProduct) return cartItem;
+            const freshVariant = freshProduct.sizes?.find(
+              (s) => s.size === cartItem.selectedSize
+            );
+            const updatedPrice = freshVariant ? freshVariant.price : cartItem.price;
+            const maxStock = getItemMaxStock(freshProduct, cartItem.selectedSize);
+            const clampedQty =
+              maxStock !== null && cartItem.quantity > maxStock
+                ? maxStock
+                : cartItem.quantity;
+            return {
+              ...cartItem,
+              product: freshProduct,
+              price: updatedPrice,
+              quantity: Math.max(1, clampedQty),
+            };
+          })
         );
       }
       if (settings) {
@@ -341,12 +335,6 @@ export default function App() {
     price: number,
     qty = 1
   ) => {
-    if (isProductBookable(product)) {
-      navigateToProduct(product);
-      showToast('This item is Pre-Order only. Click Book Now to reserve with 30% advance.');
-      return;
-    }
-
     const maxStock = getItemMaxStock(product, size);
     let reachedCap = false;
 
@@ -397,11 +385,6 @@ export default function App() {
     price: number,
     qty = 1
   ) => {
-    if (isProductBookable(product)) {
-      navigateToProduct(product);
-      return;
-    }
-
     const maxStock = getItemMaxStock(product, size);
     const nextQty = maxStock !== null ? Math.min(maxStock, qty) : qty;
 
@@ -594,7 +577,6 @@ export default function App() {
             onNavigateToProduct={navigateToProduct}
             onAddToCart={handleAddToCart}
             onBuyNow={handleBuyNow}
-            onBookingSuccess={navigateToOrderConfirmation}
             showToast={showToast}
           />
         ) : (

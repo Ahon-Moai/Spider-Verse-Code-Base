@@ -48,6 +48,7 @@ interface AdvancePaymentModalProps {
   isOpen: boolean;
   mode?: 'checkout' | 'booking';
   advancePercentage?: number;
+  hideCustomerFields?: boolean;
   bookingContext?: BookingModalContext;
   defaultCityZone?: 'outside_dhaka' | 'inside_dhaka';
   currencySymbol: string;
@@ -77,6 +78,7 @@ export const AdvancePaymentModal: React.FC<AdvancePaymentModalProps> = ({
   isOpen,
   mode = 'checkout',
   advancePercentage = 30,
+  hideCustomerFields = false,
   bookingContext,
   defaultCityZone = 'outside_dhaka',
   currencySymbol,
@@ -94,6 +96,7 @@ export const AdvancePaymentModal: React.FC<AdvancePaymentModalProps> = ({
   onSubmitBooking,
 }) => {
   const isBookingMode = mode === 'booking';
+  const showEmbeddedCustomerForm = isBookingMode && !hideCustomerFields;
 
   const [paymentMethod, setPaymentMethod] = useState<AdvancePaymentMethod>('bkash');
   const [senderNumber, setSenderNumber] = useState('');
@@ -183,7 +186,7 @@ export const AdvancePaymentModal: React.FC<AdvancePaymentModalProps> = ({
     const nextErrors: PaymentFormErrors = {};
     const isMfs = paymentMethod === 'bkash' || paymentMethod === 'nagad';
 
-    if (isBookingMode) {
+    if (showEmbeddedCustomerForm) {
       if (!customerName.trim() || customerName.trim().length < 2) {
         nextErrors.customerName = 'Please enter your full name.';
       }
@@ -224,7 +227,7 @@ export const AdvancePaymentModal: React.FC<AdvancePaymentModalProps> = ({
       paymentNote: paymentNote.trim(),
     };
 
-    if (isBookingMode && onSubmitBooking) {
+    if (showEmbeddedCustomerForm && onSubmitBooking) {
       await onSubmitBooking({
         ...basePayload,
         customerName: customerName.trim(),
@@ -343,8 +346,30 @@ export const AdvancePaymentModal: React.FC<AdvancePaymentModalProps> = ({
                   </div>
                 )}
 
-                <div className="flex justify-between text-zinc-700 font-semibold">
-                  <span>Product Price</span>
+                <div className="flex justify-between text-zinc-600">
+                  <span>Products Subtotal</span>
+                  <span className="font-mono font-medium text-[#08090B] tabular-nums">
+                    {currencySymbol} {subtotal.toLocaleString()}
+                  </span>
+                </div>
+                {(hideCustomerFields || deliveryFee > 0) && (
+                  <div className="flex justify-between text-zinc-600">
+                    <span>Delivery{cityZoneLabel ? ` (${cityZoneLabel})` : ''}</span>
+                    <span className="font-mono font-medium text-[#08090B] tabular-nums">
+                      {deliveryFee === 0 ? 'FREE' : `${currencySymbol} ${deliveryFee.toLocaleString()}`}
+                    </span>
+                  </div>
+                )}
+                {discount > 0 && (
+                  <div className="flex justify-between text-emerald-700">
+                    <span>Discount</span>
+                    <span className="font-mono font-semibold tabular-nums">
+                      -{currencySymbol} {discount.toLocaleString()}
+                    </span>
+                  </div>
+                )}
+                <div className="flex justify-between text-zinc-700 pt-1 border-t border-zinc-200 font-semibold">
+                  <span>Total Payable</span>
                   <span className="font-mono text-[#08090B] tabular-nums">
                     {currencySymbol} {totalAmount.toLocaleString()}
                   </span>
@@ -702,7 +727,7 @@ export const AdvancePaymentModal: React.FC<AdvancePaymentModalProps> = ({
             noValidate
             className="bg-white border border-zinc-300 p-4 sm:p-5 space-y-5"
           >
-            {isBookingMode && (
+            {showEmbeddedCustomerForm && (
               <div className="space-y-4 pb-4 border-b border-zinc-200">
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-200 pb-2.5">
                   <h3 className="font-display font-bold text-xl uppercase text-[#08090B]">
@@ -1032,7 +1057,7 @@ export const AdvancePaymentModal: React.FC<AdvancePaymentModalProps> = ({
             disabled={submitting}
             className="px-5 py-3 border border-zinc-300 hover:border-[#08090B] text-[#08090B] font-mono text-xs font-semibold uppercase tracking-wider transition-colors cursor-pointer disabled:opacity-40"
           >
-            {isBookingMode ? 'Cancel' : 'Back to Checkout'}
+            {isBookingMode && !hideCustomerFields ? 'Cancel' : 'Back to Checkout'}
           </button>
 
           <button

@@ -124,28 +124,22 @@ const CustomProductCard: React.FC<{
           <span className="btn-f1-inner">Details</span>
         </button>
 
-        {bookable ? (
-          <button
-            type="button"
-            onClick={() => onSelectProduct(product)}
-            className="btn-f1 bg-[#E10600] hover:bg-[#ff1e18] text-white px-3 sm:px-4 py-2 sm:py-2.5 font-display text-xs sm:text-sm font-bold tracking-[0.06em] uppercase transition-colors cursor-pointer shrink-0"
-            title={`Book ${product.name}`}
-          >
-            <span className="btn-f1-inner">Book Now</span>
-          </button>
-        ) : (
-          <button
-            type="button"
-            onClick={() => onAddToCart(product, selectedSize.size, selectedSize.price)}
-            className="btn-f1 bg-[#E10600] hover:bg-[#ff1e18] text-white px-3 sm:px-4 py-2 sm:py-2.5 transition-colors cursor-pointer shrink-0"
-            title={`Add ${selectedSize.size} to Bag`}
-            aria-label={`Add ${selectedSize.size} ${product.name} to bag`}
-          >
-            <span className="btn-f1-inner">
-              <ShoppingBag className="w-4 h-4" />
-            </span>
-          </button>
-        )}
+        <button
+          type="button"
+          onClick={() => onAddToCart(product, selectedSize.size, selectedSize.price)}
+          className="btn-f1 bg-[#E10600] hover:bg-[#ff1e18] text-white px-3 sm:px-4 py-2 sm:py-2.5 transition-colors cursor-pointer shrink-0"
+          title={bookable ? `Add Pre-Order (${selectedSize.size}) to Bag` : `Add ${selectedSize.size} to Bag`}
+          aria-label={`Add ${selectedSize.size} ${product.name} to bag`}
+        >
+          <span className="btn-f1-inner flex items-center gap-1.5">
+            <ShoppingBag className="w-4 h-4" />
+            {bookable && (
+              <span className="font-display text-xs sm:text-sm font-bold tracking-[0.06em] uppercase">
+                Book
+              </span>
+            )}
+          </span>
+        </button>
       </div>
     </div>
   );

@@ -10,16 +10,13 @@ import {
   ZoomOut,
   X,
 } from 'lucide-react';
-import { FragranceProduct, DecantSize, CompletedOrderData } from '../types';
+import { FragranceProduct, DecantSize } from '../types';
 import { getItemMaxStock, getShippingConfig } from '../utils/checkout';
 import {
   BOOKING_ADVANCE_PERCENTAGE,
   computeBookingAdvanceSplit,
-  generateIdempotencyKey,
   isProductBookable,
 } from '../utils/advancePayment';
-import { fetchOrderQuote, getErrorMessage, submitOrder } from '../services/api';
-import { AdvancePaymentModal, BookingSubmissionPayload } from './AdvancePaymentModal';
 
 interface ProductDetailPageProps {
   product: FragranceProduct | null;
@@ -29,7 +26,6 @@ interface ProductDetailPageProps {
   onNavigateToProduct: (product: FragranceProduct) => void;
   onAddToCart: (product: FragranceProduct, size: string, price: number, qty: number) => void;
   onBuyNow: (product: FragranceProduct, size: string, price: number, qty: number) => void;
-  onBookingSuccess?: (order: CompletedOrderData) => void;
   showToast: (msg: string) => void;
 }
 
@@ -41,7 +37,6 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
   onNavigateToProduct,
   onAddToCart,
   onBuyNow,
-  onBookingSuccess,
   showToast,
 }) => {
   const [selectedImageIndex, setSelectedImageIndex] = useState(0);
@@ -49,13 +44,6 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
   const [quantity, setQuantity] = useState(1);
   const [added, setAdded] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
-
-  // Booking modal state (reuses existing AdvancePaymentModal)
-  const [isBookingModalOpen, setIsBookingModalOpen] = useState(false);
-  const [bookingSubmitting, setBookingSubmitting] = useState(false);
-  const [bookingSubmitError, setBookingSubmitError] = useState<string | null>(null);
-  const bookingLockRef = useRef(false);
-  const bookingIdempotencyKeyRef = useRef<string>(generateIdempotencyKey());
 
   // Desktop hover-to-zoom state
   const [canHoverZoom, setCanHoverZoom] = useState(false);
@@ -139,9 +127,6 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
     setIsHoveringImage(false);
     setIsMobileZoomOpen(false);
     setMobileZoomLevel(2);
-    setIsBookingModalOpen(false);
-    setBookingSubmitError(null);
-    bookingIdempotencyKeyRef.current = generateIdempotencyKey();
     if (galleryTrackRef.current) {
       galleryTrackRef.current.scrollTo({ left: 0, behavior: 'auto' });
     }
@@ -359,104 +344,13 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
   ).trim();
 
   const handleAddToCartClick = () => {
-    if (bookable) return;
     onAddToCart(product, currentSize.size, currentSize.price, quantity);
     setAdded(true);
     setTimeout(() => setAdded(false), 1500);
   };
 
   const handleBuyNowClick = () => {
-    if (bookable) {
-      setBookingSubmitError(null);
-      setIsBookingModalOpen(true);
-      return;
-    }
     onBuyNow(product, currentSize.size, currentSize.price, quantity);
-  };
-
-  const handleBookingSubmit = async (payload: BookingSubmissionPayload) => {
-    if (bookingLockRef.current || bookingSubmitting) return;
-
-    bookingLockRef.current = true;
-    setBookingSubmitting(true);
-    setBookingSubmitError(null);
-
-    try {
-      const bookingItems = [
-        {
-          product_id: product.id,
-          selected_size: currentSize.size,
-          quantity,
-        },
-      ];
-
-      const latestQuote = await fetchOrderQuote({
-        order_type: 'booking',
-        city_zone: payload.cityZone,
-        items: bookingItems,
-      });
-
-      if (latestQuote?.stock_issues && latestQuote.stock_issues.length > 0) {
-        const issue = latestQuote.stock_issues[0];
-        setBookingSubmitError(
-          `Only ${issue.available_stock} unit(s) available for ${issue.product_name} (${issue.selected_size}). Please adjust your quantity.`
-        );
-        return;
-      }
-
-      const authoritativeTotal = latestQuote ? Number(latestQuote.total_amount) : bookingSplit.total;
-      const authoritativeAdvance = latestQuote
-        ? Number(latestQuote.advance_amount)
-        : bookingSplit.advanceAmount;
-
-      const formattedAddress = payload.deliveryNote
-        ? `${payload.shippingAddress} (Note: ${payload.deliveryNote})`
-        : payload.shippingAddress;
-
-      const result = await submitOrder({
-        order_type: 'booking',
-        advance_percentage: BOOKING_ADVANCE_PERCENTAGE,
-        advance_amount: authoritativeAdvance,
-        total_amount: authoritativeTotal,
-        customer_name: payload.customerName,
-        customer_phone: payload.customerPhone,
-        shipping_address: formattedAddress,
-        city_zone: payload.cityZone,
-        payment_method: payload.paymentMethod,
-        sender_number: payload.senderNumber || undefined,
-        transaction_id: payload.transactionId,
-        payment_note: payload.paymentNote || undefined,
-        idempotency_key: bookingIdempotencyKeyRef.current,
-        items: bookingItems,
-      });
-
-      if (result.success && result.data) {
-        setIsBookingModalOpen(false);
-        bookingIdempotencyKeyRef.current = generateIdempotencyKey();
-        if (onBookingSuccess) {
-          onBookingSuccess(result.data as CompletedOrderData);
-        } else {
-          showToast('Booking submitted successfully');
-        }
-      } else {
-        if (result?.status === 400 || result?.status === 409) {
-          bookingIdempotencyKeyRef.current = generateIdempotencyKey();
-        }
-        setBookingSubmitError(
-          getErrorMessage(
-            result?.error || result,
-            'Could not submit booking. Please check your payment details and try again.'
-          )
-        );
-      }
-    } catch {
-      setBookingSubmitError(
-        'Connection error while submitting booking. Your details are saved — please try again.'
-      );
-    } finally {
-      setBookingSubmitting(false);
-      bookingLockRef.current = false;
-    }
   };
 
   const handleCopyShareLink = () => {
@@ -779,37 +673,26 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                   </button>
                 </div>
 
-                {bookable ? (
-                  <div className="flex-1 bg-[#FAF9F6] border border-zinc-300 px-4 py-3 flex items-center justify-between text-xs font-mono">
-                    <span className="uppercase tracking-wider text-zinc-600">
-                      Booking Deposit
-                    </span>
-                    <span className="font-bold text-[#E10600] tabular-nums">
-                      {BOOKING_ADVANCE_PERCENTAGE}% ({currencySymbol} {bookingSplit.advanceAmount.toLocaleString()})
-                    </span>
-                  </div>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={handleAddToCartClick}
-                    disabled={added}
-                    className="btn-f1 flex-1 bg-[#08090B] hover:bg-[#111317] text-white py-3.5 px-6 font-display text-sm sm:text-base font-bold tracking-[0.08em] uppercase flex items-center justify-center transition-colors cursor-pointer"
-                  >
-                    <span className="btn-f1-inner">
-                      {added ? (
-                        <>
-                          <Check className="w-4 h-4 text-emerald-400" />
-                          <span>Added To Bag</span>
-                        </>
-                      ) : (
-                        <>
-                          <ShoppingBag className="w-4 h-4" />
-                          <span>Add To Bag</span>
-                        </>
-                      )}
-                    </span>
-                  </button>
-                )}
+                <button
+                  type="button"
+                  onClick={handleAddToCartClick}
+                  disabled={added}
+                  className="btn-f1 flex-1 bg-[#08090B] hover:bg-[#111317] text-white py-3.5 px-6 font-display text-sm sm:text-base font-bold tracking-[0.08em] uppercase flex items-center justify-center transition-colors cursor-pointer"
+                >
+                  <span className="btn-f1-inner">
+                    {added ? (
+                      <>
+                        <Check className="w-4 h-4 text-emerald-400" />
+                        <span>Added To Bag</span>
+                      </>
+                    ) : (
+                      <>
+                        <ShoppingBag className="w-4 h-4" />
+                        <span>Add To Bag</span>
+                      </>
+                    )}
+                  </span>
+                </button>
               </div>
 
               <button
@@ -1005,36 +888,6 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
             </div>
           </div>
         </div>
-      )}
-      {/* Reused Advance Payment Modal in Booking Mode (30% Advance) */}
-      {bookable && (
-        <AdvancePaymentModal
-          isOpen={isBookingModalOpen}
-          mode="booking"
-          advancePercentage={BOOKING_ADVANCE_PERCENTAGE}
-          bookingContext={{
-            productName: product.name,
-            brand: product.brand,
-            variantSize: currentSize.size,
-            unitPrice: currentSize.price,
-            quantity,
-          }}
-          currencySymbol={currencySymbol}
-          subtotal={bookingSplit.total}
-          deliveryFee={0}
-          discount={0}
-          totalAmount={bookingSplit.total}
-          advanceAmount={bookingSplit.advanceAmount}
-          remainingCodAmount={bookingSplit.remainingCodAmount}
-          submitting={bookingSubmitting}
-          submitError={bookingSubmitError}
-          onClose={() => {
-            if (!bookingSubmitting) {
-              setIsBookingModalOpen(false);
-            }
-          }}
-          onSubmitBooking={handleBookingSubmit}
-        />
       )}
     </div>
   );

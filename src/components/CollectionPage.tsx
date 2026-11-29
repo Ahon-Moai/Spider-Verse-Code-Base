@@ -58,20 +58,18 @@ const CollectionProductCard: React.FC<{
             </span>
           )}
 
-          {!bookable && (
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                onAddToCart(product, selectedSize.size, selectedSize.price, 1);
-              }}
-              className="absolute bottom-2 right-2 sm:bottom-2.5 sm:right-2.5 bg-[#08090B] hover:bg-[#E10600] text-white p-2 opacity-90 sm:opacity-0 group-hover:opacity-100 transition-all duration-200 cursor-pointer"
-              aria-label={`Quick add ${selectedSize.size} ${product.name}`}
-              title={`Quick add ${selectedSize.size}`}
-            >
-              <Plus className="w-3.5 h-3.5" />
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onAddToCart(product, selectedSize.size, selectedSize.price, 1);
+            }}
+            className="absolute bottom-2 right-2 sm:bottom-2.5 sm:right-2.5 bg-[#08090B] hover:bg-[#E10600] text-white p-2 opacity-90 sm:opacity-0 group-hover:opacity-100 transition-all duration-200 cursor-pointer"
+            aria-label={`Quick add ${selectedSize.size} ${product.name}`}
+            title={bookable ? `Add Pre-Order (${selectedSize.size}) to bag` : `Quick add ${selectedSize.size}`}
+          >
+            <Plus className="w-3.5 h-3.5" />
+          </button>
         </div>
 
         <div className="px-0 pt-2.5 pb-1.5 sm:p-4 sm:pb-2 space-y-1">
@@ -121,28 +119,16 @@ const CollectionProductCard: React.FC<{
           </div>
         )}
 
-        {bookable ? (
-          <button
-            type="button"
-            onClick={() => onNavigateToProduct(product)}
-            className="btn-f1 w-full bg-[#E10600] hover:bg-[#ff1e18] text-white py-2 sm:py-2.5 font-display text-xs sm:text-sm font-bold uppercase tracking-[0.08em] flex items-center justify-center transition-colors cursor-pointer"
-          >
-            <span className="btn-f1-inner">
-              <span>Book Now</span>
-            </span>
-          </button>
-        ) : (
-          <button
-            type="button"
-            onClick={() => onAddToCart(product, selectedSize.size, selectedSize.price, 1)}
-            className="btn-f1 w-full bg-[#E10600] hover:bg-[#ff1e18] text-white py-2 sm:py-2.5 font-display text-xs sm:text-sm font-bold uppercase tracking-[0.08em] flex items-center justify-center transition-colors cursor-pointer"
-          >
-            <span className="btn-f1-inner">
-              <ShoppingBag className="w-3.5 h-3.5" />
-              <span>Add To Bag</span>
-            </span>
-          </button>
-        )}
+        <button
+          type="button"
+          onClick={() => onAddToCart(product, selectedSize.size, selectedSize.price, 1)}
+          className="btn-f1 w-full bg-[#E10600] hover:bg-[#ff1e18] text-white py-2 sm:py-2.5 font-display text-xs sm:text-sm font-bold uppercase tracking-[0.08em] flex items-center justify-center transition-colors cursor-pointer"
+        >
+          <span className="btn-f1-inner">
+            <ShoppingBag className="w-3.5 h-3.5" />
+            <span>{bookable ? 'Book · Add To Bag' : 'Add To Bag'}</span>
+          </span>
+        </button>
       </div>
     </div>
   );

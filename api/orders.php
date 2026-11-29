@@ -127,6 +127,7 @@ if ($method === 'GET') {
         $subtotal = 0.00;
         $validatedItems = [];
         $stockIssues = [];
+        $hasBookableProd = false;
 
         if (is_array($itemsInput)) {
             foreach ($itemsInput as $item) {
@@ -141,12 +142,8 @@ if ($method === 'GET') {
                 $prod = $pStmt->fetch();
                 if (!$prod) continue;
 
-                $isBookableProd = !empty($prod['is_bookable']);
-                if ($orderType === 'booking' && !$isBookableProd) {
-                    jsonError("{$prod['name']} is not available for pre-order booking.", 400);
-                }
-                if ($orderType === 'standard' && $isBookableProd) {
-                    jsonError("{$prod['name']} is a pre-order product and must be booked via Book Now.", 400);
+                if (!empty($prod['is_bookable'])) {
+                    $hasBookableProd = true;
                 }
 
                 $vStmt = $db->prepare("SELECT id, price, stock_qty FROM product_variants WHERE product_id = ? AND size = ? LIMIT 1");
@@ -181,53 +178,54 @@ if ($method === 'GET') {
             }
         }
 
-        if ($orderType === 'booking') {
+        if ($orderType === 'booking' && !empty($validatedItems) && !$hasBookableProd) {
+            jsonError('30% advance payment is only available when your bag includes a Pre-Order product.', 400);
+        }
+        if ($orderType === 'standard' && $hasBookableProd) {
+            jsonError('Your bag contains a Pre-Order product. Please select the 30% Advance Payment option.', 400);
+        }
+
+        $isOutsideZone = in_array(strtolower($cityZone), ['outside_dhaka', 'outside_chittagong'], true);
+        $deliveryFee = $isOutsideZone ? $feeOutside : $feeDhaka;
+        if ($subtotal <= 0 || ($freeThreshold > 0 && $subtotal >= $freeThreshold)) {
             $deliveryFee = 0.00;
-            $discount = 0.00;
-            $couponApplied = false;
-            $appliedCode = null;
-            $couponError = null;
-            $totalAmount = round(max(0, $subtotal), 2);
+        }
+
+        $discount = 0.00;
+        $couponApplied = false;
+        $appliedCode = null;
+        $couponError = null;
+
+        if ($couponCode) {
+            $normalizedCode = strtoupper(trim($couponCode));
+            $cStmt = $db->prepare("SELECT * FROM coupons WHERE code = ? AND is_active = 1 LIMIT 1");
+            $cStmt->execute([$normalizedCode]);
+            $coupon = $cStmt->fetch();
+
+            if (!$coupon) {
+                $couponError = 'Invalid or inactive coupon code.';
+            } elseif (!empty($coupon['expiry_date']) && strtotime($coupon['expiry_date']) < time()) {
+                $couponError = 'This coupon code has expired.';
+            } elseif ($subtotal < (float)$coupon['min_spend']) {
+                $minSpendFormatted = number_format((float)$coupon['min_spend'], 0);
+                $couponError = "Minimum spend of ৳ {$minSpendFormatted} required for code {$normalizedCode}.";
+            } else {
+                if ($coupon['discount_type'] === 'percent') {
+                    $discount = round(($subtotal * (float)$coupon['discount_value']) / 100, 2);
+                } else {
+                    $discount = min($subtotal, (float)$coupon['discount_value']);
+                }
+                $couponApplied = true;
+                $appliedCode = $normalizedCode;
+            }
+        }
+
+        $totalAmount = round(max(0, ($subtotal - $discount)) + $deliveryFee, 2);
+        if ($orderType === 'booking') {
             $advancePercentage = 30.00;
             $advanceAmount = round($totalAmount * 0.30, 2);
             $remainingCodAmount = round(max(0.00, $totalAmount - $advanceAmount), 2);
         } else {
-            $isOutsideZone = in_array(strtolower($cityZone), ['outside_dhaka', 'outside_chittagong'], true);
-            $deliveryFee = $isOutsideZone ? $feeOutside : $feeDhaka;
-            if ($subtotal <= 0 || ($freeThreshold > 0 && $subtotal >= $freeThreshold)) {
-                $deliveryFee = 0.00;
-            }
-
-            $discount = 0.00;
-            $couponApplied = false;
-            $appliedCode = null;
-            $couponError = null;
-
-            if ($couponCode) {
-                $normalizedCode = strtoupper(trim($couponCode));
-                $cStmt = $db->prepare("SELECT * FROM coupons WHERE code = ? AND is_active = 1 LIMIT 1");
-                $cStmt->execute([$normalizedCode]);
-                $coupon = $cStmt->fetch();
-
-                if (!$coupon) {
-                    $couponError = 'Invalid or inactive coupon code.';
-                } elseif (!empty($coupon['expiry_date']) && strtotime($coupon['expiry_date']) < time()) {
-                    $couponError = 'This coupon code has expired.';
-                } elseif ($subtotal < (float)$coupon['min_spend']) {
-                    $minSpendFormatted = number_format((float)$coupon['min_spend'], 0);
-                    $couponError = "Minimum spend of ৳ {$minSpendFormatted} required for code {$normalizedCode}.";
-                } else {
-                    if ($coupon['discount_type'] === 'percent') {
-                        $discount = round(($subtotal * (float)$coupon['discount_value']) / 100, 2);
-                    } else {
-                        $discount = min($subtotal, (float)$coupon['discount_value']);
-                    }
-                    $couponApplied = true;
-                    $appliedCode = $normalizedCode;
-                }
-            }
-
-            $totalAmount = round(max(0, ($subtotal - $discount)) + $deliveryFee, 2);
             $advancePercentage = 0.00;
             $advanceAmount = round(min($totalAmount, max(0.00, $deliveryFee)), 2);
             $remainingCodAmount = round(max(0.00, $totalAmount - $advanceAmount), 2);
@@ -356,6 +354,7 @@ if ($method === 'GET') {
     // SERVER-SIDE PRICE & ITEM VALIDATION
     $subtotal = 0.00;
     $validatedItems = [];
+    $hasBookableProd = false;
 
     foreach ($itemsInput as $item) {
         $productId = sanitizeString($item['product_id'] ?? $item['productId'] ?? null);
@@ -374,12 +373,8 @@ if ($method === 'GET') {
             jsonError("Product $productId not found or unavailable", 400);
         }
 
-        $isBookableProd = !empty($prod['is_bookable']);
-        if ($orderType === 'booking' && !$isBookableProd) {
-            jsonError("{$prod['name']} is not available for pre-order booking.", 400);
-        }
-        if ($orderType === 'standard' && $isBookableProd) {
-            jsonError("{$prod['name']} is a pre-order booking product. Please use Book Now on the product page.", 400);
+        if (!empty($prod['is_bookable'])) {
+            $hasBookableProd = true;
         }
 
         // Get variant price from DB (or base product price only if product has zero variants configured)
@@ -422,13 +417,44 @@ if ($method === 'GET') {
         ];
     }
 
-    if ($orderType === 'booking') {
-        if ($subtotal <= 0) {
-            jsonError('Booking product price must be greater than zero.', 400);
-        }
+    if ($orderType === 'booking' && !$hasBookableProd) {
+        jsonError('30% advance payment is only available when your order includes a Pre-Order product.', 400);
+    }
+    if ($orderType === 'standard' && $hasBookableProd) {
+        jsonError('Your bag contains a Pre-Order product. Please select the 30% Advance Payment option at checkout.', 400);
+    }
+
+    // Calculate location-based delivery fee
+    $isOutsideZone = in_array(strtolower($cityZone), ['outside_dhaka', 'outside_chittagong'], true);
+    $deliveryFee = $isOutsideZone ? $feeOutside : $feeDhaka;
+    if ($freeThreshold > 0 && $subtotal >= $freeThreshold) {
         $deliveryFee = 0.00;
-        $discount = 0.00;
-        $totalAmount = round($subtotal, 2);
+    }
+
+    // Calculate coupon discount
+    $discount = 0.00;
+    if ($couponCode) {
+        $cStmt = $db->prepare("SELECT * FROM coupons WHERE code = ? AND is_active = 1 LIMIT 1");
+        $cStmt->execute([strtoupper(trim($couponCode))]);
+        $coupon = $cStmt->fetch();
+
+        $isNotExpired = !$coupon || empty($coupon['expiry_date']) || strtotime($coupon['expiry_date']) >= time();
+        if ($coupon && $isNotExpired && $subtotal >= (float)$coupon['min_spend']) {
+            if ($coupon['discount_type'] === 'percent') {
+                $discount = round(($subtotal * (float)$coupon['discount_value']) / 100, 2);
+            } else {
+                $discount = min($subtotal, (float)$coupon['discount_value']);
+            }
+        }
+    }
+
+    // Server-authoritative totals
+    $totalAmount = round(max(0, ($subtotal - $discount)) + $deliveryFee, 2);
+
+    if ($orderType === 'booking') {
+        if ($totalAmount <= 0) {
+            jsonError('Booking total must be greater than zero.', 400);
+        }
         $advancePercentage = 30.00;
         $advanceAmount = round($totalAmount * 0.30, 2);
         $remainingCodAmount = round(max(0.00, $totalAmount - $advanceAmount), 2);
@@ -440,35 +466,10 @@ if ($method === 'GET') {
             jsonError('Booking advance amount mismatch detected. Please refresh and try again.', 400);
         }
         if (isset($input['total_amount']) && abs((float)$input['total_amount'] - $totalAmount) > 0.05) {
-            jsonError('Booking product total mismatch detected. Please refresh and try again.', 400);
+            jsonError('Booking total mismatch detected. Please refresh and try again.', 400);
         }
     } else {
-        // Calculate location-based delivery fee
-        $isOutsideZone = in_array(strtolower($cityZone), ['outside_dhaka', 'outside_chittagong'], true);
-        $deliveryFee = $isOutsideZone ? $feeOutside : $feeDhaka;
-        if ($freeThreshold > 0 && $subtotal >= $freeThreshold) {
-            $deliveryFee = 0.00;
-        }
-
-        // Calculate coupon discount
-        $discount = 0.00;
-        if ($couponCode) {
-            $cStmt = $db->prepare("SELECT * FROM coupons WHERE code = ? AND is_active = 1 LIMIT 1");
-            $cStmt->execute([strtoupper(trim($couponCode))]);
-            $coupon = $cStmt->fetch();
-
-            $isNotExpired = !$coupon || empty($coupon['expiry_date']) || strtotime($coupon['expiry_date']) >= time();
-            if ($coupon && $isNotExpired && $subtotal >= (float)$coupon['min_spend']) {
-                if ($coupon['discount_type'] === 'percent') {
-                    $discount = round(($subtotal * (float)$coupon['discount_value']) / 100, 2);
-                } else {
-                    $discount = min($subtotal, (float)$coupon['discount_value']);
-                }
-            }
-        }
-
-        // Server-authoritative totals and location-based delivery advance deduction
-        $totalAmount = round(max(0, ($subtotal - $discount)) + $deliveryFee, 2);
+        // Standard COD with location-based delivery advance deduction
         $advancePercentage = 0.00;
         $advanceAmount = round(min($totalAmount, max(0.00, $deliveryFee)), 2);
         $remainingCodAmount = round(max(0.00, $totalAmount - $advanceAmount), 2);
