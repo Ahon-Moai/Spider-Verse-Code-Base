@@ -59,6 +59,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
   const [isDragging, setIsDragging] = useState(false);
   const galleryTrackRef = useRef<HTMLDivElement>(null);
   const selectedImageIndexRef = useRef(0);
+  const programmaticScrollRef = useRef<{ index: number; until: number } | null>(null);
   const dragStateRef = useRef({
     active: false,
     startX: 0,
@@ -82,16 +83,22 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
 
   const galleryImages = useMemo(() => {
     if (!product) return [];
-    return Array.from(
-      new Set(
-        [
-          product.image,
-          ...(product.images || []),
-          ...(product.additionalImages || []),
-          ...(product.sizes || []).map((s) => s.image).filter(Boolean),
-        ].filter(Boolean) as string[]
-      )
-    );
+    const seen = new Set<string>();
+    const list: string[] = [];
+    const rawCandidates = [
+      product.image,
+      ...(product.images || []),
+      ...(product.additionalImages || []),
+      ...(product.sizes || []).map((s) => s.image),
+    ];
+    for (const raw of rawCandidates) {
+      const clean = typeof raw === 'string' ? raw.trim() : '';
+      if (clean && !seen.has(clean)) {
+        seen.add(clean);
+        list.push(clean);
+      }
+    }
+    return list;
   }, [product]);
 
   useEffect(() => {
@@ -111,6 +118,11 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
 
       const track = galleryTrackRef.current;
       if (!track || track.clientWidth <= 0) return;
+      if (smooth) {
+        programmaticScrollRef.current = { index: clamped, until: Date.now() + 550 };
+      } else {
+        programmaticScrollRef.current = null;
+      }
       track.scrollTo({
         left: clamped * track.clientWidth,
         behavior: smooth ? 'smooth' : 'auto',
@@ -122,16 +134,26 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
   const lastTrackedProductIdRef = useRef<string | null>(null);
 
   useEffect(() => {
-    selectedImageIndexRef.current = 0;
-    setSelectedImageIndex(0);
+    const firstVariantImg = (product?.sizes?.[0]?.image || '').trim();
+    const initialImgIdx =
+      firstVariantImg && galleryImages.length > 0
+        ? Math.max(0, galleryImages.indexOf(firstVariantImg))
+        : 0;
+
+    selectedImageIndexRef.current = initialImgIdx;
+    setSelectedImageIndex(initialImgIdx);
     setSelectedSizeIndex(0);
     setQuantity(1);
     setAdded(false);
     setIsHoveringImage(false);
     setIsMobileZoomOpen(false);
     setMobileZoomLevel(2);
+    programmaticScrollRef.current = null;
     if (galleryTrackRef.current) {
-      galleryTrackRef.current.scrollTo({ left: 0, behavior: 'auto' });
+      galleryTrackRef.current.scrollTo({
+        left: initialImgIdx * (galleryTrackRef.current.clientWidth || 0),
+        behavior: 'auto',
+      });
     }
     if (product?.id) {
       document.title = `${decodeDisplayText(product.name)} — SPIDER VERSE`;
@@ -173,6 +195,14 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
       galleryImages.length - 1,
       Math.max(0, Math.round(track.scrollLeft / track.clientWidth))
     );
+    const activeTarget = programmaticScrollRef.current;
+    if (activeTarget && Date.now() < activeTarget.until) {
+      if (nextIndex === activeTarget.index) {
+        programmaticScrollRef.current = null;
+      }
+      return;
+    }
+    programmaticScrollRef.current = null;
     if (nextIndex !== selectedImageIndexRef.current) {
       selectedImageIndexRef.current = nextIndex;
       setSelectedImageIndex(nextIndex);
@@ -331,15 +361,21 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
     if (galleryImages.length === 0) return;
 
     const variant = product.sizes[idx];
-    let targetImgIdx = -1;
-    if (variant?.image) {
-      targetImgIdx = galleryImages.indexOf(variant.image);
+    const assignedUrl = (variant?.image || '').trim();
+
+    if (assignedUrl) {
+      const targetImgIdx = galleryImages.findIndex((img) => img === assignedUrl);
+      if (targetImgIdx >= 0) {
+        scrollToImage(targetImgIdx, true);
+      }
+      return;
     }
-    if (targetImgIdx === -1) {
-      targetImgIdx = Math.min(idx, galleryImages.length - 1);
-    }
-    if (targetImgIdx >= 0) {
-      scrollToImage(targetImgIdx, true);
+
+    const anyVariantHasAssignedImage = product.sizes.some((s) =>
+      Boolean((s.image || '').trim())
+    );
+    if (anyVariantHasAssignedImage) {
+      scrollToImage(0, true);
     }
   };
 

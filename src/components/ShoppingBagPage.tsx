@@ -281,6 +281,11 @@ export const ShoppingBagPage: React.FC<ShoppingBagPageProps> = ({
                     maxStock !== null && item.quantity >= maxStock;
                   const imgFailed = imageErrors[key];
 
+                  const variantImage = item.product.sizes
+                    ?.find((s) => s.size === item.selectedSize)
+                    ?.image?.trim();
+                  const displayItemImage = variantImage || item.product.image;
+
                   return (
                     <div
                       key={key}
@@ -295,9 +300,9 @@ export const ShoppingBagPage: React.FC<ShoppingBagPageProps> = ({
                         }}
                         className="w-24 h-24 sm:w-28 sm:h-28 bg-[#FAF9F6] border border-zinc-200 p-2.5 shrink-0 flex items-center justify-center overflow-hidden hover:border-[#08090B] transition-colors"
                       >
-                        {!imgFailed && item.product.image ? (
+                        {!imgFailed && displayItemImage ? (
                           <img
-                            src={item.product.image}
+                            src={displayItemImage}
                             alt={decodeDisplayText(item.product.name)}
                             className="max-h-full max-w-full object-contain"
                             referrerPolicy="no-referrer"

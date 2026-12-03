@@ -51,7 +51,7 @@ if ($method === 'GET') {
         $products = $stmt->fetchAll();
 
         foreach ($products as &$p) {
-            $vStmt = $db->prepare("SELECT * FROM product_variants WHERE product_id = ?");
+            $vStmt = $db->prepare("SELECT * FROM product_variants WHERE product_id = ? ORDER BY price ASC");
             $vStmt->execute([$p['id']]);
             $p['variants'] = $vStmt->fetchAll();
 
@@ -283,21 +283,24 @@ if ($method === 'GET') {
         $uStmt->execute($updateParams);
 
         // Sync Variants
+        $hasVariantsInInput = array_key_exists('variants', $input) || array_key_exists('sizes', $input);
         $variants = $input['variants'] ?? $input['sizes'] ?? [];
-        if (!empty($variants) && is_array($variants)) {
+        if ($hasVariantsInInput && is_array($variants)) {
             $delVarStmt = $db->prepare("DELETE FROM product_variants WHERE product_id = ?");
             $delVarStmt->execute([$id]);
-            $vStmt = $db->prepare("INSERT INTO product_variants (id, product_id, size, price, cost_price, sku, stock_qty, image) VALUES (?, ?, ?, ?, ?, ?, ?, ?)");
-            foreach ($variants as $idx => $v) {
-                $vSize = sanitizeString($v['size'] ?? '5ml');
-                $vPrice = (float)($v['price'] ?? $startingPrice);
-                $vCost = (float)($v['cost_price'] ?? 0.00);
-                $vSku = sanitizeString($v['sku'] ?? ($id . '-' . $vSize));
-                $vStock = (int)($v['stock_qty'] ?? $inventoryQty);
-                $vImg = sanitizeString($v['image'] ?? $v['img_url'] ?? '');
-                $varId = $id . '-var-' . ($idx + 1);
+            if (!empty($variants)) {
+                $vStmt = $db->prepare("INSERT INTO product_variants (id, product_id, size, price, cost_price, sku, stock_qty, image) VALUES (?, ?, ?, ?, ?, ?, ?, ?)");
+                foreach ($variants as $idx => $v) {
+                    $vSize = sanitizeString($v['size'] ?? '5ml');
+                    $vPrice = (float)($v['price'] ?? $startingPrice);
+                    $vCost = (float)($v['cost_price'] ?? 0.00);
+                    $vSku = sanitizeString($v['sku'] ?? ($id . '-' . $vSize));
+                    $vStock = (int)($v['stock_qty'] ?? $inventoryQty);
+                    $vImg = sanitizeString($v['image'] ?? $v['img_url'] ?? '');
+                    $varId = $id . '-var-' . ($idx + 1);
 
-                $vStmt->execute([$varId, $id, $vSize, $vPrice, $vCost, $vSku, $vStock, $vImg]);
+                    $vStmt->execute([$varId, $id, $vSize, $vPrice, $vCost, $vSku, $vStock, $vImg]);
+                }
             }
         }
 

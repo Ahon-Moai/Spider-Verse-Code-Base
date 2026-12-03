@@ -1183,15 +1183,20 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
                   const unitPrice = quoteItem ? quoteItem.unit_price : item.price;
                   const lineTotal = unitPrice * item.quantity;
 
+                  const variantImage = item.product.sizes
+                    ?.find((s) => s.size === item.selectedSize)
+                    ?.image?.trim();
+                  const displayItemImage = variantImage || item.product.image;
+
                   return (
                     <div
                       key={`${item.product.id}-${item.selectedSize}`}
                       className="py-3.5 first:pt-0 last:pb-0 flex items-center gap-3.5"
                     >
                       <div className="w-16 h-16 bg-[#FAF9F6] border border-zinc-200 p-1.5 shrink-0 flex items-center justify-center">
-                        {item.product.image ? (
+                        {displayItemImage ? (
                           <img
-                            src={item.product.image}
+                            src={displayItemImage}
                             alt={decodeDisplayText(item.product.name)}
                             className="max-h-full max-w-full object-contain"
                             referrerPolicy="no-referrer"

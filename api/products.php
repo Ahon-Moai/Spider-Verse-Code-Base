@@ -58,7 +58,8 @@ if ($id || $slug) {
     $imgStmt->execute([$product['id']]);
     $images = $imgStmt->fetchAll();
     $additionalImages = array_column($images, 'image_path');
-    $allImages = array_values(array_unique(array_filter(array_merge([$product['image']], $additionalImages))));
+    $variantImages = array_values(array_filter(array_column($sizes, 'image')));
+    $allImages = array_values(array_unique(array_filter(array_merge([$product['image']], $additionalImages, $variantImages))));
 
     $notes = json_decode($product['notes'] ?? '[]', true) ?: [];
     $topNotes = json_decode($product['top_notes'] ?? '[]', true) ?: [];
@@ -382,7 +383,8 @@ $formattedList = array_map(function($p) use ($variantsByProduct, $imagesByProduc
     }
 
     $additionalImages = $imagesByProduct[$p['id']] ?? [];
-    $allImages = array_values(array_unique(array_filter(array_merge([$p['image']], $additionalImages))));
+    $variantImages = array_values(array_filter(array_column($sizes, 'image')));
+    $allImages = array_values(array_unique(array_filter(array_merge([$p['image']], $additionalImages, $variantImages))));
 
     return [
         'id' => $p['id'],

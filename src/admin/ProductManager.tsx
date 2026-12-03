@@ -9,7 +9,8 @@ import {
   Layers,
   Image as ImageIcon,
   ChevronLeft,
-  ChevronRight
+  ChevronRight,
+  Check
 } from 'lucide-react';
 import { getErrorMessage } from '../services/api';
 import { ImageUploader } from './ImageUploader';
@@ -19,6 +20,7 @@ interface ProductVariant {
   size: string;
   price: number;
   stock_qty: number;
+  image?: string;
 }
 
 interface Product {
@@ -90,6 +92,7 @@ export const ProductManager: React.FC<ProductManagerProps> = ({ csrfToken }) => 
   const [quickCatSlug, setQuickCatSlug] = useState('');
   const [quickCatSlugEdited, setQuickCatSlugEdited] = useState(false);
   const [creatingCat, setCreatingCat] = useState(false);
+  const [customVariantUploadIdx, setCustomVariantUploadIdx] = useState<Record<number, boolean>>({});
 
   const fetchProducts = async () => {
     setLoading(true);
@@ -196,6 +199,7 @@ export const ProductManager: React.FC<ProductManagerProps> = ({ csrfToken }) => 
       variants: []
     });
     setShowQuickCategory(false);
+    setCustomVariantUploadIdx({});
     setIsModalOpen(true);
   };
 
@@ -214,9 +218,12 @@ export const ProductManager: React.FC<ProductManagerProps> = ({ csrfToken }) => 
         : Array.isArray(p.images)
         ? p.images
         : [],
-      variants: Array.isArray(p.variants) ? p.variants : []
+      variants: Array.isArray(p.variants)
+        ? p.variants.map((v) => ({ ...v, image: v.image || '' }))
+        : []
     });
     setShowQuickCategory(false);
+    setCustomVariantUploadIdx({});
     setIsModalOpen(true);
   };
 
@@ -264,6 +271,10 @@ export const ProductManager: React.FC<ProductManagerProps> = ({ csrfToken }) => 
       attributes: isNew ? [] : editingProduct.attributes || [],
       is_bookable: bookableFlag,
       isBookable: bookableFlag,
+      variants: (editingProduct.variants || []).map((v) => ({
+        ...v,
+        image: (v.image || '').trim()
+      })),
       scent_profile: cleanProfile,
       scentProfile: cleanProfile
     };
@@ -933,7 +944,8 @@ export const ProductManager: React.FC<ProductManagerProps> = ({ csrfToken }) => 
                             {
                               size: '',
                               price: editingProduct.starting_price || 0,
-                              stock_qty: editingProduct.inventory_qty || 0
+                              stock_qty: editingProduct.inventory_qty || 0,
+                              image: ''
                             }
                           ]
                         });
@@ -946,68 +958,225 @@ export const ProductManager: React.FC<ProductManagerProps> = ({ csrfToken }) => 
 
                   {(editingProduct.variants || []).length === 0 ? (
                     <p className="text-[11px] text-zinc-500 dark:text-zinc-400 bg-zinc-50 dark:bg-zinc-900/40 border border-dashed border-zinc-200 dark:border-zinc-800 rounded-lg p-3.5">
-                      Optional: Add options or variants with separate pricing and stock.
+                      Optional: Add options or variants with separate pricing, stock, and assigned product image.
                     </p>
                   ) : (
-                    <div className="space-y-2.5">
-                      {(editingProduct.variants || []).map((v, idx) => (
-                        <div
-                          key={idx}
-                          className="bg-zinc-50 dark:bg-zinc-900/50 p-3 rounded-lg border border-zinc-200/80 dark:border-zinc-800"
-                        >
-                          <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
-                            <input
-                              type="text"
-                              value={v.size || ''}
-                              placeholder="Option name"
-                              onChange={(e) => {
-                                const vars = [...(editingProduct.variants || [])];
-                                vars[idx].size = e.target.value;
-                                setEditingProduct({ ...editingProduct, variants: vars });
-                              }}
-                              className="flex-1 min-w-[160px] h-9 rounded-md bg-white dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 px-3 text-xs text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-zinc-900"
-                            />
-                            <input
-                              type="number"
-                              value={v.price === 0 || v.price ? v.price : ''}
-                              placeholder="Price (৳)"
-                              onChange={(e) => {
-                                const vars = [...(editingProduct.variants || [])];
-                                vars[idx].price =
-                                  e.target.value === '' ? ('' as any) : Number(e.target.value);
-                                setEditingProduct({ ...editingProduct, variants: vars });
-                              }}
-                              className="w-28 h-9 rounded-md bg-white dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 px-3 text-xs text-zinc-900 dark:text-zinc-100 font-mono tabular-nums focus:outline-none focus:border-zinc-900"
-                            />
-                            <input
-                              type="number"
-                              value={v.stock_qty === 0 || v.stock_qty ? v.stock_qty : ''}
-                              placeholder="Stock"
-                              onChange={(e) => {
-                                const vars = [...(editingProduct.variants || [])];
-                                vars[idx].stock_qty =
-                                  e.target.value === '' ? ('' as any) : Number(e.target.value);
-                                setEditingProduct({ ...editingProduct, variants: vars });
-                              }}
-                              className="w-24 h-9 rounded-md bg-white dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 px-3 text-xs text-zinc-900 dark:text-zinc-100 font-mono tabular-nums focus:outline-none focus:border-zinc-900"
-                            />
-                            <button
-                              type="button"
-                              onClick={() => {
-                                const vars = (editingProduct.variants || []).filter(
-                                  (_, i) => i !== idx
-                                );
-                                setEditingProduct({ ...editingProduct, variants: vars });
-                              }}
-                              className="p-1.5 rounded-md text-zinc-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:text-rose-400 dark:hover:bg-rose-950/40 cursor-pointer transition-colors"
-                              title="Remove Variant"
-                            >
-                              <Trash2 className="w-4 h-4" />
-                            </button>
-                          </div>
+                    (() => {
+                      const seenUrls = new Set<string>();
+                      const galleryOptions: Array<{ url: string; label: string }> = [];
+                      const primaryUrl = (editingProduct.image || '').trim();
+                      if (primaryUrl) {
+                        seenUrls.add(primaryUrl);
+                        galleryOptions.push({ url: primaryUrl, label: 'Primary' });
+                      }
+                      (editingProduct.additional_images || []).forEach((rawUrl, i) => {
+                        const cleanUrl = (rawUrl || '').trim();
+                        if (cleanUrl && !seenUrls.has(cleanUrl)) {
+                          seenUrls.add(cleanUrl);
+                          galleryOptions.push({ url: cleanUrl, label: `#${i + 1}` });
+                        }
+                      });
+
+                      return (
+                        <div className="space-y-3">
+                          {(editingProduct.variants || []).map((v, idx) => {
+                            const assignedImg = (v.image || '').trim();
+                            const isCustomAssigned =
+                              Boolean(assignedImg) && !seenUrls.has(assignedImg);
+                            const showUploader =
+                              Boolean(customVariantUploadIdx[idx]) || isCustomAssigned;
+
+                            return (
+                              <div
+                                key={idx}
+                                className="bg-zinc-50 dark:bg-zinc-900/50 p-3.5 rounded-lg border border-zinc-200/80 dark:border-zinc-800 space-y-3"
+                              >
+                                <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
+                                  <input
+                                    type="text"
+                                    value={v.size || ''}
+                                    placeholder="Option name"
+                                    onChange={(e) => {
+                                      const vars = [...(editingProduct.variants || [])];
+                                      vars[idx] = { ...vars[idx], size: e.target.value };
+                                      setEditingProduct({ ...editingProduct, variants: vars });
+                                    }}
+                                    className="flex-1 min-w-[160px] h-9 rounded-md bg-white dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 px-3 text-xs text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-zinc-900"
+                                  />
+                                  <input
+                                    type="number"
+                                    value={v.price === 0 || v.price ? v.price : ''}
+                                    placeholder="Price (৳)"
+                                    onChange={(e) => {
+                                      const vars = [...(editingProduct.variants || [])];
+                                      vars[idx] = {
+                                        ...vars[idx],
+                                        price:
+                                          e.target.value === ''
+                                            ? ('' as any)
+                                            : Number(e.target.value)
+                                      };
+                                      setEditingProduct({ ...editingProduct, variants: vars });
+                                    }}
+                                    className="w-28 h-9 rounded-md bg-white dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 px-3 text-xs text-zinc-900 dark:text-zinc-100 font-mono tabular-nums focus:outline-none focus:border-zinc-900"
+                                  />
+                                  <input
+                                    type="number"
+                                    value={v.stock_qty === 0 || v.stock_qty ? v.stock_qty : ''}
+                                    placeholder="Stock"
+                                    onChange={(e) => {
+                                      const vars = [...(editingProduct.variants || [])];
+                                      vars[idx] = {
+                                        ...vars[idx],
+                                        stock_qty:
+                                          e.target.value === ''
+                                            ? ('' as any)
+                                            : Number(e.target.value)
+                                      };
+                                      setEditingProduct({ ...editingProduct, variants: vars });
+                                    }}
+                                    className="w-24 h-9 rounded-md bg-white dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 px-3 text-xs text-zinc-900 dark:text-zinc-100 font-mono tabular-nums focus:outline-none focus:border-zinc-900"
+                                  />
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const vars = (editingProduct.variants || []).filter(
+                                        (_, i) => i !== idx
+                                      );
+                                      setEditingProduct({ ...editingProduct, variants: vars });
+                                      setCustomVariantUploadIdx({});
+                                    }}
+                                    className="p-1.5 rounded-md text-zinc-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:text-rose-400 dark:hover:bg-rose-950/40 cursor-pointer transition-colors"
+                                    title="Remove Variant"
+                                  >
+                                    <Trash2 className="w-4 h-4" />
+                                  </button>
+                                </div>
+
+                                {/* Assigned Image Picker */}
+                                <div className="pt-2.5 border-t border-zinc-200/70 dark:border-zinc-800 space-y-2">
+                                  <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <span className="text-[11px] font-medium text-zinc-600 dark:text-zinc-400 flex items-center gap-1.5">
+                                      <ImageIcon className="w-3.5 h-3.5 text-zinc-400" />
+                                      <span>Assigned Image</span>
+                                      <span className="text-[10px] text-zinc-400 font-normal">
+                                        (scrolls to this image when clicked)
+                                      </span>
+                                    </span>
+
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setCustomVariantUploadIdx((prev) => ({
+                                          ...prev,
+                                          [idx]: !prev[idx]
+                                        }))
+                                      }
+                                      className="text-[11px] font-medium text-zinc-600 dark:text-zinc-300 hover:text-zinc-950 dark:hover:text-white underline underline-offset-2 cursor-pointer"
+                                    >
+                                      {showUploader ? 'Hide Custom Upload' : '+ Custom Upload / URL'}
+                                    </button>
+                                  </div>
+
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        const vars = [...(editingProduct.variants || [])];
+                                        vars[idx] = { ...vars[idx], image: '' };
+                                        setEditingProduct({ ...editingProduct, variants: vars });
+                                      }}
+                                      className={`h-12 px-2.5 rounded-md border text-[10px] font-medium transition-all cursor-pointer flex items-center justify-center ${
+                                        !assignedImg
+                                          ? 'border-zinc-950 dark:border-white bg-zinc-950 text-white dark:bg-white dark:text-zinc-950'
+                                          : 'border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 text-zinc-500 hover:border-zinc-400'
+                                      }`}
+                                    >
+                                      Default
+                                    </button>
+
+                                    {galleryOptions.map((opt) => {
+                                      const isSelected = assignedImg === opt.url;
+                                      return (
+                                        <button
+                                          key={opt.url}
+                                          type="button"
+                                          onClick={() => {
+                                            const vars = [...(editingProduct.variants || [])];
+                                            vars[idx] = { ...vars[idx], image: opt.url };
+                                            setEditingProduct({
+                                              ...editingProduct,
+                                              variants: vars
+                                            });
+                                          }}
+                                          title={`Assign ${opt.label} image to ${v.size || 'variant'}`}
+                                          className={`relative w-12 h-12 rounded-md border bg-white dark:bg-zinc-950 overflow-hidden transition-all cursor-pointer shrink-0 ${
+                                            isSelected
+                                              ? 'border-zinc-950 dark:border-white ring-2 ring-zinc-950 dark:ring-white'
+                                              : 'border-zinc-200 dark:border-zinc-800 opacity-75 hover:opacity-100 hover:border-zinc-400'
+                                          }`}
+                                        >
+                                          <img
+                                            src={opt.url}
+                                            alt={opt.label}
+                                            className="w-full h-full object-contain p-0.5"
+                                          />
+                                          <span className="absolute bottom-0 inset-x-0 bg-zinc-950/75 text-white text-[9px] font-mono leading-tight text-center py-0.5">
+                                            {opt.label}
+                                          </span>
+                                          {isSelected && (
+                                            <span className="absolute top-0.5 right-0.5 w-4 h-4 rounded-full bg-zinc-950 text-white flex items-center justify-center shadow">
+                                              <Check className="w-2.5 h-2.5" />
+                                            </span>
+                                          )}
+                                        </button>
+                                      );
+                                    })}
+
+                                    {isCustomAssigned && (
+                                      <div className="relative w-12 h-12 rounded-md border border-zinc-950 dark:border-white ring-2 ring-zinc-950 dark:ring-white bg-white dark:bg-zinc-950 overflow-hidden shrink-0">
+                                        <img
+                                          src={assignedImg}
+                                          alt="Custom variant"
+                                          className="w-full h-full object-contain p-0.5"
+                                        />
+                                        <span className="absolute bottom-0 inset-x-0 bg-zinc-950/75 text-white text-[9px] font-mono leading-tight text-center py-0.5">
+                                          Custom
+                                        </span>
+                                      </div>
+                                    )}
+
+                                    {galleryOptions.length === 0 && !isCustomAssigned && (
+                                      <span className="text-[11px] text-zinc-400 dark:text-zinc-500">
+                                        Add product images above to pick one, or click &ldquo;+ Custom Upload / URL&rdquo;.
+                                      </span>
+                                    )}
+                                  </div>
+
+                                  {showUploader && (
+                                    <div className="pt-1">
+                                      <ImageUploader
+                                        value={v.image || ''}
+                                        onChange={(url) => {
+                                          const vars = [...(editingProduct.variants || [])];
+                                          vars[idx] = { ...vars[idx], image: url };
+                                          setEditingProduct({
+                                            ...editingProduct,
+                                            variants: vars
+                                          });
+                                        }}
+                                        placeholder="Custom image URL or upload for this variant"
+                                        csrfToken={csrfToken}
+                                      />
+                                    </div>
+                                  )}
+                                </div>
+                              </div>
+                            );
+                          })}
                         </div>
-                      ))}
-                    </div>
+                      );
+                    })()
                   )}
                 </div>
               </div>
