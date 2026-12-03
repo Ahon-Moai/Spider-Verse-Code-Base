@@ -9,6 +9,7 @@ import {
   ZoomIn,
   ZoomOut,
   X,
+  Ruler,
 } from 'lucide-react';
 import { FragranceProduct, DecantSize } from '../types';
 import { decodeDisplayText, getItemMaxStock, getShippingConfig } from '../utils/checkout';
@@ -19,14 +20,31 @@ import {
 } from '../utils/advancePayment';
 import { trackViewContent } from '../utils/metaPixel';
 
+export interface ProductSelectionOptions {
+  selectedColor?: string;
+  chosenSize?: string;
+}
+
 interface ProductDetailPageProps {
   product: FragranceProduct | null;
   allProducts: FragranceProduct[];
   storeSettings?: any;
   onNavigateHome: () => void;
   onNavigateToProduct: (product: FragranceProduct) => void;
-  onAddToCart: (product: FragranceProduct, size: string, price: number, qty: number) => void;
-  onBuyNow: (product: FragranceProduct, size: string, price: number, qty: number) => void;
+  onAddToCart: (
+    product: FragranceProduct,
+    size: string,
+    price: number,
+    qty: number,
+    options?: ProductSelectionOptions
+  ) => void;
+  onBuyNow: (
+    product: FragranceProduct,
+    size: string,
+    price: number,
+    qty: number,
+    options?: ProductSelectionOptions
+  ) => void;
   showToast: (msg: string) => void;
 }
 
@@ -42,9 +60,14 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
 }) => {
   const [selectedImageIndex, setSelectedImageIndex] = useState(0);
   const [selectedSizeIndex, setSelectedSizeIndex] = useState(0);
+  const [selectedColor, setSelectedColor] = useState<string>('');
+  const [chosenSize, setChosenSize] = useState<string>('');
   const [quantity, setQuantity] = useState(1);
   const [added, setAdded] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
+
+  // Size chart modal state
+  const [isSizeChartOpen, setIsSizeChartOpen] = useState(false);
 
   // Desktop hover-to-zoom state
   const [canHoverZoom, setCanHoverZoom] = useState(false);
@@ -101,6 +124,22 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
     return list;
   }, [product]);
 
+  const colorOptions = useMemo(() => {
+    const raw = product?.colorOptions || product?.color_options || [];
+    return Array.isArray(raw)
+      ? raw.filter((c) => c && typeof c.name === 'string' && c.name.trim() !== '')
+      : [];
+  }, [product]);
+
+  const sizeOptions = useMemo(() => {
+    const raw = product?.sizeOptions || product?.size_options || [];
+    return Array.isArray(raw)
+      ? raw.filter((s): s is string => typeof s === 'string' && s.trim() !== '')
+      : [];
+  }, [product]);
+
+  const sizeChartImage = (product?.sizeChartImage || product?.size_chart_image || '').trim();
+
   useEffect(() => {
     const mq = window.matchMedia('(hover: hover) and (pointer: fine)');
     const update = () => setCanHoverZoom(mq.matches);
@@ -143,10 +182,13 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
     selectedImageIndexRef.current = initialImgIdx;
     setSelectedImageIndex(initialImgIdx);
     setSelectedSizeIndex(0);
+    setSelectedColor(colorOptions[0]?.name || '');
+    setChosenSize(sizeOptions[0] || '');
     setQuantity(1);
     setAdded(false);
     setIsHoveringImage(false);
     setIsMobileZoomOpen(false);
+    setIsSizeChartOpen(false);
     setMobileZoomLevel(2);
     programmaticScrollRef.current = null;
     if (galleryTrackRef.current) {
@@ -163,7 +205,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
         trackViewContent(product);
       }
     }
-  }, [product?.id, product?.name]);
+  }, [product?.id, product?.name, colorOptions, sizeOptions]);
 
   useEffect(() => {
     const handleResize = () => {
@@ -174,13 +216,16 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
   }, [scrollToImage]);
 
   useEffect(() => {
-    if (!isMobileZoomOpen) return;
+    if (!isMobileZoomOpen && !isSizeChartOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setIsMobileZoomOpen(false);
+      if (e.key === 'Escape') {
+        setIsMobileZoomOpen(false);
+        setIsSizeChartOpen(false);
+      }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isMobileZoomOpen]);
+  }, [isMobileZoomOpen, isSizeChartOpen]);
 
   useEffect(() => {
     if (maxStock !== null && quantity > maxStock) {
@@ -393,13 +438,19 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
   );
 
   const handleAddToCartClick = () => {
-    onAddToCart(product, currentSize.size, currentSize.price, quantity);
+    onAddToCart(product, currentSize.size, currentSize.price, quantity, {
+      selectedColor: selectedColor || undefined,
+      chosenSize: chosenSize || undefined,
+    });
     setAdded(true);
     setTimeout(() => setAdded(false), 1500);
   };
 
   const handleBuyNowClick = () => {
-    onBuyNow(product, currentSize.size, currentSize.price, quantity);
+    onBuyNow(product, currentSize.size, currentSize.price, quantity, {
+      selectedColor: selectedColor || undefined,
+      chosenSize: chosenSize || undefined,
+    });
   };
 
   const handleCopyShareLink = () => {
@@ -605,6 +656,8 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                 <div>
                   <span className="font-mono text-[10px] tracking-[0.18em] text-[#9CA3AF] uppercase block">
                     {hasVariants ? `${displayVariantSize} · ` : ''}
+                    {selectedColor ? `${decodeDisplayText(selectedColor)} · ` : ''}
+                    {chosenSize ? `Size ${decodeDisplayText(chosenSize)} · ` : ''}
                     {quantity}x Unit
                   </span>
                   <span className="font-mono text-2xl sm:text-3xl font-bold text-white tabular-nums mt-0.5 block">
@@ -691,6 +744,110 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                     );
                   })}
                 </div>
+              </div>
+            )}
+
+            {/* Color Selector (Only rendered if admin added colors) */}
+            {colorOptions.length > 0 && (
+              <div className="space-y-3">
+                <div className="flex items-center justify-between text-xs font-mono">
+                  <span className="font-bold tracking-[0.16em] uppercase text-[#08090B]">
+                    Select Color
+                  </span>
+                  {selectedColor && (
+                    <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-600">
+                      {decodeDisplayText(selectedColor)}
+                    </span>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap gap-2">
+                  {colorOptions.map((c) => {
+                    const isSelected = selectedColor === c.name;
+                    const hexColor = (c.hex || '').trim();
+                    return (
+                      <button
+                        key={c.name}
+                        type="button"
+                        onClick={() => setSelectedColor(c.name)}
+                        aria-pressed={isSelected}
+                        className={`inline-flex items-center gap-2 py-2 px-3 border transition-colors cursor-pointer ${
+                          isSelected
+                            ? 'border-[#E10600] bg-[#08090B] text-white'
+                            : 'border-zinc-300 bg-[#F4F2EE] text-[#08090B] hover:border-[#08090B]'
+                        }`}
+                      >
+                        {hexColor && (
+                          <span
+                            className={`w-3.5 h-3.5 rounded-full border shrink-0 ${
+                              isSelected ? 'border-white/70' : 'border-black/20'
+                            }`}
+                            style={{ backgroundColor: hexColor }}
+                          />
+                        )}
+                        <span className="text-xs font-mono font-bold uppercase">
+                          {decodeDisplayText(c.name)}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* Size Selection (Only rendered if admin added sizes) */}
+            {sizeOptions.length > 0 && (
+              <div className="space-y-3">
+                <div className="flex items-center justify-between gap-2 text-xs font-mono">
+                  <span className="font-bold tracking-[0.16em] uppercase text-[#08090B]">
+                    Select Size
+                  </span>
+                  {sizeChartImage && (
+                    <button
+                      type="button"
+                      onClick={() => setIsSizeChartOpen(true)}
+                      className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#E10600] hover:text-[#08090B] underline underline-offset-4 transition-colors cursor-pointer"
+                    >
+                      <Ruler className="w-3.5 h-3.5" />
+                      <span>Size Chart</span>
+                    </button>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap gap-2">
+                  {sizeOptions.map((sz) => {
+                    const isSelected = chosenSize === sz;
+                    return (
+                      <button
+                        key={sz}
+                        type="button"
+                        onClick={() => setChosenSize(sz)}
+                        aria-pressed={isSelected}
+                        className={`min-w-[48px] py-2 px-3.5 border text-xs font-mono font-bold uppercase transition-colors cursor-pointer ${
+                          isSelected
+                            ? 'border-[#E10600] bg-[#E10600] text-white'
+                            : 'border-zinc-300 bg-[#F4F2EE] text-[#08090B] hover:border-[#08090B]'
+                        }`}
+                      >
+                        {decodeDisplayText(sz)}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* Standalone Size Chart Button (If admin attached size chart without size pills) */}
+            {sizeOptions.length === 0 && sizeChartImage && (
+              <div>
+                <button
+                  type="button"
+                  onClick={() => setIsSizeChartOpen(true)}
+                  className="inline-flex items-center gap-2 py-2 px-3.5 border border-zinc-300 bg-[#F4F2EE] hover:border-[#08090B] text-[#08090B] font-mono text-[11px] font-bold uppercase tracking-wider transition-colors cursor-pointer"
+                >
+                  <Ruler className="w-3.5 h-3.5 text-[#E10600]" />
+                  <span>View Size Chart</span>
+                </button>
               </div>
             )}
 
@@ -934,6 +1091,48 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
               >
                 <ZoomIn className="w-4 h-4" />
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Size Chart Modal */}
+      {isSizeChartOpen && sizeChartImage && (
+        <div
+          className="fixed inset-0 z-50 bg-[#08090B]/85 backdrop-blur-xs flex items-center justify-center p-4 animate-fade-in"
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Size Chart for ${displayName}`}
+          onClick={() => setIsSizeChartOpen(false)}
+        >
+          <div
+            className="relative w-full max-w-2xl bg-white border border-zinc-300 shadow-2xl overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between px-5 py-3.5 bg-[#08090B] text-white border-b-2 border-[#E10600]">
+              <div className="flex items-center gap-2 min-w-0">
+                <Ruler className="w-4 h-4 text-[#E10600] shrink-0" />
+                <span className="font-mono text-xs font-bold uppercase tracking-wider truncate">
+                  Size Chart — {displayName}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsSizeChartOpen(false)}
+                aria-label="Close size chart"
+                className="p-1.5 text-zinc-300 hover:text-white transition-colors cursor-pointer shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="bg-[#FAF9F6] p-4 sm:p-6 flex items-center justify-center max-h-[82vh] overflow-auto">
+              <img
+                src={sizeChartImage}
+                alt={`${displayName} size chart`}
+                className="max-w-full max-h-[74vh] object-contain"
+                referrerPolicy="no-referrer"
+              />
             </div>
           </div>
         </div>

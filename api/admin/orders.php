@@ -145,6 +145,21 @@ if ($method === 'GET') {
         $stmt->execute($params);
         $orders = array_map('normalizeOrderPaymentFields', $stmt->fetchAll());
 
+        if (!empty($orders)) {
+            $orderIds = array_column($orders, 'id');
+            $inIds = implode(',', array_fill(0, count($orderIds), '?'));
+            $itemsStmt = $db->prepare("SELECT * FROM order_items WHERE order_id IN ($inIds) ORDER BY id ASC");
+            $itemsStmt->execute($orderIds);
+            $itemsByOrder = [];
+            foreach ($itemsStmt->fetchAll() as $itRow) {
+                $itemsByOrder[(int)$itRow['order_id']][] = $itRow;
+            }
+            foreach ($orders as &$ordRow) {
+                $ordRow['items'] = $itemsByOrder[(int)$ordRow['id']] ?? [];
+            }
+            unset($ordRow);
+        }
+
         jsonResponse($orders, 200);
     }
 

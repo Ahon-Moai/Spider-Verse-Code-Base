@@ -12,6 +12,57 @@ $admin = requireAdminAuth();
 $db = Database::getConnection();
 $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 
+function normalizeProductColorOptions($raw): array {
+    if (is_string($raw)) {
+        $decoded = json_decode($raw, true);
+        $raw = is_array($decoded) ? $decoded : [];
+    }
+    if (!is_array($raw)) return [];
+    $result = [];
+    $seen = [];
+    foreach ($raw as $entry) {
+        if (is_string($entry)) {
+            $name = sanitizeString($entry);
+            $hex = '';
+        } elseif (is_array($entry)) {
+            $name = sanitizeString($entry['name'] ?? $entry['label'] ?? '');
+            $hex = trim((string)($entry['hex'] ?? $entry['color'] ?? ''));
+        } else {
+            continue;
+        }
+        if ($name === '') continue;
+        $key = strtolower($name);
+        if (isset($seen[$key])) continue;
+        $seen[$key] = true;
+        if ($hex !== '' && !preg_match('/^#[0-9a-fA-F]{3,8}$/', $hex)) {
+            $hex = '';
+        }
+        $result[] = ['name' => $name, 'hex' => $hex];
+    }
+    return $result;
+}
+
+function normalizeProductSizeOptions($raw): array {
+    if (is_string($raw)) {
+        $decoded = json_decode($raw, true);
+        $raw = is_array($decoded) ? $decoded : [];
+    }
+    if (!is_array($raw)) return [];
+    $result = [];
+    $seen = [];
+    foreach ($raw as $entry) {
+        $sizeVal = is_array($entry)
+            ? sanitizeString($entry['size'] ?? $entry['name'] ?? $entry['label'] ?? '')
+            : sanitizeString((string)$entry);
+        if ($sizeVal === '') continue;
+        $key = strtolower($sizeVal);
+        if (isset($seen[$key])) continue;
+        $seen[$key] = true;
+        $result[] = $sizeVal;
+    }
+    return $result;
+}
+
 if ($method === 'GET') {
     $id = $_GET['id'] ?? null;
     if ($id) {
@@ -42,6 +93,15 @@ if ($method === 'GET') {
         $product['attributes'] = json_decode($product['attributes_json'] ?? '[]', true) ?: [];
         $product['scent_profile'] = json_decode($product['scent_profile_json'] ?? '{}', true) ?: new \stdClass();
         $product['scentProfile'] = $product['scent_profile'];
+        $colorOpts = json_decode($product['color_options_json'] ?? '[]', true) ?: [];
+        $sizeOpts = json_decode($product['size_options_json'] ?? '[]', true) ?: [];
+        $sizeChartImg = sanitizeString($product['size_chart_image'] ?? '') ?: '';
+        $product['color_options'] = $colorOpts;
+        $product['colorOptions'] = $colorOpts;
+        $product['size_options'] = $sizeOpts;
+        $product['sizeOptions'] = $sizeOpts;
+        $product['size_chart_image'] = $sizeChartImg;
+        $product['sizeChartImage'] = $sizeChartImg;
         $product['is_bookable'] = !empty($product['is_bookable']);
         $product['isBookable'] = $product['is_bookable'];
 
@@ -68,6 +128,15 @@ if ($method === 'GET') {
             $p['attributes'] = json_decode($p['attributes_json'] ?? '[]', true) ?: [];
             $p['scent_profile'] = json_decode($p['scent_profile_json'] ?? '{}', true) ?: new \stdClass();
             $p['scentProfile'] = $p['scent_profile'];
+            $colorOpts = json_decode($p['color_options_json'] ?? '[]', true) ?: [];
+            $sizeOpts = json_decode($p['size_options_json'] ?? '[]', true) ?: [];
+            $sizeChartImg = sanitizeString($p['size_chart_image'] ?? '') ?: '';
+            $p['color_options'] = $colorOpts;
+            $p['colorOptions'] = $colorOpts;
+            $p['size_options'] = $sizeOpts;
+            $p['sizeOptions'] = $sizeOpts;
+            $p['size_chart_image'] = $sizeChartImg;
+            $p['sizeChartImage'] = $sizeChartImg;
             $p['is_bookable'] = !empty($p['is_bookable']);
             $p['isBookable'] = $p['is_bookable'];
         }
@@ -116,6 +185,12 @@ if ($method === 'GET') {
         : ($input['isBookable'] ?? false);
     $isBookable = (!empty($rawIsBookable) && $rawIsBookable !== 'false' && $rawIsBookable !== '0') ? 1 : 0;
 
+    $colorOptionsArr = normalizeProductColorOptions($input['color_options'] ?? $input['colorOptions'] ?? $input['color_options_json'] ?? []);
+    $colorOptionsJson = json_encode($colorOptionsArr, JSON_UNESCAPED_UNICODE);
+    $sizeOptionsArr = normalizeProductSizeOptions($input['size_options'] ?? $input['sizeOptions'] ?? $input['size_options_json'] ?? []);
+    $sizeOptionsJson = json_encode($sizeOptionsArr, JSON_UNESCAPED_UNICODE);
+    $sizeChartImage = sanitizeString($input['size_chart_image'] ?? $input['sizeChartImage'] ?? '');
+
     if (empty($name)) {
         jsonError('Product name is required', 400);
     }
@@ -123,11 +198,12 @@ if ($method === 'GET') {
     try {
         $db->beginTransaction();
 
-        $stmt = $db->prepare("INSERT INTO products (id, brand, name, slug, category, gender, concentration, starting_price, cost_price, short_description, description, image, notes, top_notes, heart_notes, base_notes, attributes_json, scent_profile_json, status, inventory_qty, is_featured, is_new_arrival, is_bookable) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+        $stmt = $db->prepare("INSERT INTO products (id, brand, name, slug, category, gender, concentration, starting_price, cost_price, short_description, description, image, notes, top_notes, heart_notes, base_notes, attributes_json, scent_profile_json, status, inventory_qty, is_featured, is_new_arrival, is_bookable, color_options_json, size_options_json, size_chart_image) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
         $stmt->execute([
             $id, $brand, $name, $slug, $category, $gender, $concentration,
             $startingPrice, $costPrice, $shortDescription, $description,
-            $image, $notes, $topNotes, $heartNotes, $baseNotes, $attributesJson, $scentProfileJson, $status, $inventoryQty, $isFeatured, $isNewArrival, $isBookable
+            $image, $notes, $topNotes, $heartNotes, $baseNotes, $attributesJson, $scentProfileJson, $status, $inventoryQty, $isFeatured, $isNewArrival, $isBookable,
+            $colorOptionsJson, $sizeOptionsJson, $sizeChartImage ?: null
         ]);
 
         // Variants
@@ -217,6 +293,21 @@ if ($method === 'GET') {
         : ($input['isBookable'] ?? false);
     $isBookable = (!empty($rawIsBookable) && $rawIsBookable !== 'false' && $rawIsBookable !== '0') ? 1 : 0;
 
+    $hasColorOptionsInInput = array_key_exists('color_options', $input) || array_key_exists('colorOptions', $input) || array_key_exists('color_options_json', $input);
+    $colorOptionsJson = $hasColorOptionsInInput
+        ? json_encode(normalizeProductColorOptions($input['color_options'] ?? $input['colorOptions'] ?? $input['color_options_json'] ?? []), JSON_UNESCAPED_UNICODE)
+        : null;
+
+    $hasSizeOptionsInInput = array_key_exists('size_options', $input) || array_key_exists('sizeOptions', $input) || array_key_exists('size_options_json', $input);
+    $sizeOptionsJson = $hasSizeOptionsInInput
+        ? json_encode(normalizeProductSizeOptions($input['size_options'] ?? $input['sizeOptions'] ?? $input['size_options_json'] ?? []), JSON_UNESCAPED_UNICODE)
+        : null;
+
+    $hasSizeChartInInput = array_key_exists('size_chart_image', $input) || array_key_exists('sizeChartImage', $input);
+    $sizeChartImage = $hasSizeChartInInput
+        ? sanitizeString($input['size_chart_image'] ?? $input['sizeChartImage'] ?? '')
+        : null;
+
     try {
         $db->beginTransaction();
 
@@ -276,6 +367,19 @@ if ($method === 'GET') {
         $updateParams[] = $isNewArrival;
         $setFields[] = "is_bookable = ?";
         $updateParams[] = $isBookable;
+
+        if ($hasColorOptionsInInput) {
+            $setFields[] = "color_options_json = ?";
+            $updateParams[] = $colorOptionsJson;
+        }
+        if ($hasSizeOptionsInInput) {
+            $setFields[] = "size_options_json = ?";
+            $updateParams[] = $sizeOptionsJson;
+        }
+        if ($hasSizeChartInInput) {
+            $setFields[] = "size_chart_image = ?";
+            $updateParams[] = ($sizeChartImage !== '' ? $sizeChartImage : null);
+        }
 
         $updateParams[] = $id;
         $updateSql = "UPDATE products SET " . implode(", ", $setFields) . " WHERE id = ?";

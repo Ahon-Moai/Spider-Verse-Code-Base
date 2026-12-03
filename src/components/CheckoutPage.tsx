@@ -145,6 +145,8 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
       items: items.map((it) => ({
         product_id: it.product.id,
         selected_size: it.selectedSize,
+        selected_color: it.selectedColor || undefined,
+        chosen_size: it.chosenSize || undefined,
         quantity: it.quantity,
       })),
     }).then((res) => {
@@ -236,6 +238,8 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
         items: items.map((it) => ({
           product_id: it.product.id,
           selected_size: it.selectedSize,
+          selected_color: it.selectedColor || undefined,
+          chosen_size: it.chosenSize || undefined,
           quantity: it.quantity,
         })),
       });
@@ -319,6 +323,8 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
       const cartPayloadItems = items.map((it) => ({
         product_id: it.product.id,
         selected_size: it.selectedSize,
+        selected_color: it.selectedColor || undefined,
+        chosen_size: it.chosenSize || undefined,
         quantity: it.quantity,
       }));
 
@@ -449,6 +455,8 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
       const cartPayloadItems = items.map((it) => ({
         product_id: it.product.id,
         selected_size: it.selectedSize,
+        selected_color: it.selectedColor || undefined,
+        chosen_size: it.chosenSize || undefined,
         quantity: it.quantity,
       }));
 
@@ -1178,7 +1186,9 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
                   const quoteItem = quote?.items?.find(
                     (qi) =>
                       qi.product_id === item.product.id &&
-                      qi.selected_size === item.selectedSize
+                      qi.selected_size === item.selectedSize &&
+                      (qi.selected_color || '') === (item.selectedColor || '') &&
+                      (qi.chosen_size || '') === (item.chosenSize || '')
                   );
                   const unitPrice = quoteItem ? quoteItem.unit_price : item.price;
                   const lineTotal = unitPrice * item.quantity;
@@ -1190,7 +1200,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
 
                   return (
                     <div
-                      key={`${item.product.id}-${item.selectedSize}`}
+                      key={`${item.product.id}-${item.selectedSize}-${item.selectedColor || ''}-${item.chosenSize || ''}`}
                       className="py-3.5 first:pt-0 last:pb-0 flex items-center gap-3.5"
                     >
                       <div className="w-16 h-16 bg-[#FAF9F6] border border-zinc-200 p-1.5 shrink-0 flex items-center justify-center">
@@ -1218,7 +1228,10 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
                           )}
                         </div>
                         <p className="font-mono text-[11px] text-zinc-500 mt-0.5 tabular-nums">
-                          {decodeDisplayText(item.selectedSize)} · Qty {item.quantity} × {currencySymbol}{' '}
+                          {decodeDisplayText(item.selectedSize)}
+                          {item.selectedColor ? ` · Color: ${decodeDisplayText(item.selectedColor)}` : ''}
+                          {item.chosenSize ? ` · Size: ${decodeDisplayText(item.chosenSize)}` : ''}
+                          {' '}· Qty {item.quantity} × {currencySymbol}{' '}
                           {unitPrice.toLocaleString()}
                         </p>
                       </div>

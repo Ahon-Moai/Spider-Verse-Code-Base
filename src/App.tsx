@@ -31,7 +31,12 @@ import {
   fetchStoreSettings,
   getErrorMessage,
 } from './services/api';
-import { decodeDeepStrings, decodeDisplayText, getItemMaxStock } from './utils/checkout';
+import {
+  decodeDeepStrings,
+  decodeDisplayText,
+  getItemMaxStock,
+  matchesCartItem,
+} from './utils/checkout';
 import {
   trackAddToCart,
   trackPageView,
@@ -351,11 +356,19 @@ export default function App() {
     product: FragranceProduct,
     size: string,
     price: number,
-    qty = 1
+    qty = 1,
+    options?: { selectedColor?: string; chosenSize?: string }
   ) => {
+    const selectedColor =
+      options?.selectedColor ??
+      (product.colorOptions || product.color_options || [])[0]?.name;
+    const chosenSize =
+      options?.chosenSize ??
+      (product.sizeOptions || product.size_options || [])[0];
+
     const maxStock = getItemMaxStock(product, size);
-    const existingBefore = cartRef.current.find(
-      (item) => item.product.id === product.id && item.selectedSize === size
+    const existingBefore = cartRef.current.find((item) =>
+      matchesCartItem(item, product.id, size, selectedColor, chosenSize)
     );
     const currentQtyBefore = existingBefore ? existingBefore.quantity : 0;
     const allowedTotal =
@@ -365,8 +378,8 @@ export default function App() {
     let reachedCap = false;
 
     setCart((prev) => {
-      const existingIdx = prev.findIndex(
-        (item) => item.product.id === product.id && item.selectedSize === size
+      const existingIdx = prev.findIndex((item) =>
+        matchesCartItem(item, product.id, size, selectedColor, chosenSize)
       );
       if (existingIdx > -1) {
         const next = [...prev];
@@ -394,7 +407,14 @@ export default function App() {
 
       return [
         ...prev,
-        { product, selectedSize: size, price, quantity: Math.max(1, initialQty) },
+        {
+          product,
+          selectedSize: size,
+          ...(selectedColor ? { selectedColor } : {}),
+          ...(chosenSize ? { chosenSize } : {}),
+          price,
+          quantity: Math.max(1, initialQty),
+        },
       ];
     });
 
@@ -405,8 +425,13 @@ export default function App() {
     if (reachedCap && maxStock !== null) {
       showToast(`Maximum available stock (${maxStock}) reached for ${decodeDisplayText(product.name)}`);
     } else {
+      const detailParts = [
+        decodeDisplayText(size),
+        selectedColor ? decodeDisplayText(selectedColor) : '',
+        chosenSize ? `Size ${decodeDisplayText(chosenSize)}` : '',
+      ].filter(Boolean);
       showToast(
-        `Added ${decodeDisplayText(size)} ${decodeDisplayText(product.brand)} — ${decodeDisplayText(product.name)} to bag`
+        `Added ${detailParts.join(' · ')} ${decodeDisplayText(product.brand)} — ${decodeDisplayText(product.name)} to bag`
       );
     }
   };
@@ -415,13 +440,21 @@ export default function App() {
     product: FragranceProduct,
     size: string,
     price: number,
-    qty = 1
+    qty = 1,
+    options?: { selectedColor?: string; chosenSize?: string }
   ) => {
+    const selectedColor =
+      options?.selectedColor ??
+      (product.colorOptions || product.color_options || [])[0]?.name;
+    const chosenSize =
+      options?.chosenSize ??
+      (product.sizeOptions || product.size_options || [])[0];
+
     const maxStock = getItemMaxStock(product, size);
     const nextQty = maxStock !== null ? Math.min(maxStock, qty) : qty;
 
-    const existingIdx = cartRef.current.findIndex(
-      (item) => item.product.id === product.id && item.selectedSize === size
+    const existingIdx = cartRef.current.findIndex((item) =>
+      matchesCartItem(item, product.id, size, selectedColor, chosenSize)
     );
     const currentQtyBefore =
       existingIdx > -1 ? cartRef.current[existingIdx].quantity : 0;
@@ -441,7 +474,14 @@ export default function App() {
     } else {
       updatedCart = [
         ...cartRef.current,
-        { product, selectedSize: size, price, quantity: Math.max(1, nextQty) },
+        {
+          product,
+          selectedSize: size,
+          ...(selectedColor ? { selectedColor } : {}),
+          ...(chosenSize ? { chosenSize } : {}),
+          price,
+          quantity: Math.max(1, nextQty),
+        },
       ];
     }
 
@@ -454,12 +494,18 @@ export default function App() {
     navigateToCheckout();
   };
 
-  const handleUpdateQty = (productId: string, size: string, delta: number) => {
+  const handleUpdateQty = (
+    productId: string,
+    size: string,
+    delta: number,
+    selectedColor?: string,
+    chosenSize?: string
+  ) => {
     let hitCap: number | null = null;
     setCart((prev) =>
       prev
         .map((item) => {
-          if (item.product.id === productId && item.selectedSize === size) {
+          if (matchesCartItem(item, productId, size, selectedColor, chosenSize)) {
             const maxStock = getItemMaxStock(item.product, size);
             let nextQty = item.quantity + delta;
             if (delta > 0 && maxStock !== null && nextQty > maxStock) {
@@ -477,9 +523,14 @@ export default function App() {
     }
   };
 
-  const handleRemoveFromCart = (productId: string, size: string) => {
+  const handleRemoveFromCart = (
+    productId: string,
+    size: string,
+    selectedColor?: string,
+    chosenSize?: string
+  ) => {
     setCart((prev) =>
-      prev.filter((item) => !(item.product.id === productId && item.selectedSize === size))
+      prev.filter((item) => !matchesCartItem(item, productId, size, selectedColor, chosenSize))
     );
     showToast('Item removed from bag');
   };

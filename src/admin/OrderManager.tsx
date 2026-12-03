@@ -29,6 +29,8 @@ interface OrderItem {
   product_name: string;
   brand_name: string;
   selected_size: string;
+  selected_color?: string | null;
+  chosen_size?: string | null;
   quantity: number;
   unit_price: number;
   line_total: number;
@@ -548,13 +550,35 @@ export const OrderManager: React.FC<OrderManagerProps> = ({ csrfToken }) => {
                           )}
                         </div>
                       </td>
-                      <td className="py-3 px-4 whitespace-nowrap">
-                        <span className="font-medium text-zinc-900 dark:text-zinc-100 block">
+                      <td className="py-3 px-4">
+                        <span className="font-medium text-zinc-900 dark:text-zinc-100 block whitespace-nowrap">
                           {o.customer_name}
                         </span>
-                        <span className="text-[11px] text-zinc-500 dark:text-zinc-400 font-mono tabular-nums">
+                        <span className="text-[11px] text-zinc-500 dark:text-zinc-400 font-mono tabular-nums block whitespace-nowrap">
                           {o.customer_phone}
                         </span>
+                        {(o.items || []).some((it) => it.selected_color || it.chosen_size) && (
+                          <div className="mt-1.5 flex flex-wrap gap-1 max-w-[240px]">
+                            {(o.items || []).map((it, idx) =>
+                              it.selected_color || it.chosen_size ? (
+                                <span
+                                  key={it.id || idx}
+                                  className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px] font-medium rounded bg-zinc-100 dark:bg-zinc-800/90 text-zinc-700 dark:text-zinc-300 border border-zinc-200 dark:border-zinc-700"
+                                  title={`${it.product_name} (${it.selected_size})`}
+                                >
+                                  {(o.items || []).length > 1 && (
+                                    <span className="text-zinc-400 dark:text-zinc-500 truncate max-w-[72px]">
+                                      {it.product_name}:
+                                    </span>
+                                  )}
+                                  {it.selected_color && <span>Color: {it.selected_color}</span>}
+                                  {it.selected_color && it.chosen_size && <span>·</span>}
+                                  {it.chosen_size && <span>Size: {it.chosen_size}</span>}
+                                </span>
+                              ) : null
+                            )}
+                          </div>
+                        )}
                       </td>
                       <td className="py-3 px-4 whitespace-nowrap">
                         <span className="font-medium text-zinc-800 dark:text-zinc-200 block">
@@ -1100,6 +1124,20 @@ export const OrderManager: React.FC<OrderManagerProps> = ({ csrfToken }) => {
                           <p className="text-[11px] text-zinc-500 dark:text-zinc-400 font-mono tabular-nums mt-0.5">
                             {it.selected_size} × {it.quantity}
                           </p>
+                          {(it.selected_color || it.chosen_size) && (
+                            <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
+                              {it.selected_color && (
+                                <span className="inline-flex items-center px-2 py-0.5 text-[10px] font-medium rounded bg-white dark:bg-zinc-950 text-zinc-700 dark:text-zinc-200 border border-zinc-200 dark:border-zinc-700">
+                                  Color: <strong className="ml-1 font-semibold">{it.selected_color}</strong>
+                                </span>
+                              )}
+                              {it.chosen_size && (
+                                <span className="inline-flex items-center px-2 py-0.5 text-[10px] font-medium rounded bg-white dark:bg-zinc-950 text-zinc-700 dark:text-zinc-200 border border-zinc-200 dark:border-zinc-700">
+                                  Size: <strong className="ml-1 font-semibold">{it.chosen_size}</strong>
+                                </span>
+                              )}
+                            </div>
+                          )}
                         </div>
                         <p className="font-mono text-zinc-950 dark:text-zinc-100 font-semibold tabular-nums">
                           ৳ {it.line_total}
@@ -1250,7 +1288,23 @@ export const OrderManager: React.FC<OrderManagerProps> = ({ csrfToken }) => {
                       <td className="py-2.5 font-medium text-zinc-900">
                         {it.brand_name} — {it.product_name}
                       </td>
-                      <td className="py-2.5 text-center text-zinc-600">{it.selected_size}</td>
+                      <td className="py-2.5 text-center text-zinc-600">
+                        <span>{it.selected_size}</span>
+                        {(it.selected_color || it.chosen_size) && (
+                          <div className="mt-1 flex flex-wrap items-center justify-center gap-1 text-[10px] text-zinc-700">
+                            {it.selected_color && (
+                              <span className="px-1.5 py-0.5 rounded bg-zinc-100 border border-zinc-200">
+                                Color: {it.selected_color}
+                              </span>
+                            )}
+                            {it.chosen_size && (
+                              <span className="px-1.5 py-0.5 rounded bg-zinc-100 border border-zinc-200">
+                                Size: {it.chosen_size}
+                              </span>
+                            )}
+                          </div>
+                        )}
+                      </td>
                       <td className="py-2.5 text-center font-mono tabular-nums">{it.quantity}</td>
                       <td className="py-2.5 text-right font-mono tabular-nums">৳ {it.unit_price}</td>
                       <td className="py-2.5 text-right font-mono font-semibold tabular-nums">

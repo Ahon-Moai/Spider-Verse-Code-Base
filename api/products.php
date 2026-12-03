@@ -67,6 +67,9 @@ if ($id || $slug) {
     $baseNotes = json_decode($product['base_notes'] ?? '[]', true) ?: [];
     $attributes = json_decode($product['attributes_json'] ?? '[]', true) ?: [];
     $scentProfile = json_decode($product['scent_profile_json'] ?? '{}', true) ?: new \stdClass();
+    $colorOptions = json_decode($product['color_options_json'] ?? '[]', true) ?: [];
+    $sizeOptions = json_decode($product['size_options_json'] ?? '[]', true) ?: [];
+    $sizeChartImage = sanitizeString($product['size_chart_image'] ?? '') ?: '';
 
     $formattedProduct = [
         'id' => $product['id'],
@@ -88,6 +91,12 @@ if ($id || $slug) {
         'scentProfile' => $scentProfile,
         'scent_profile' => $scentProfile,
         'sizes' => $sizes,
+        'colorOptions' => $colorOptions,
+        'color_options' => $colorOptions,
+        'sizeOptions' => $sizeOptions,
+        'size_options' => $sizeOptions,
+        'sizeChartImage' => $sizeChartImage,
+        'size_chart_image' => $sizeChartImage,
         'shortDescription' => $product['short_description'],
         'description' => $product['description'],
         'inventoryQty' => (int)$product['inventory_qty'],
@@ -376,6 +385,9 @@ $formattedList = array_map(function($p) use ($variantsByProduct, $imagesByProduc
     $baseNotes = json_decode($p['base_notes'] ?? '[]', true) ?: [];
     $attributes = json_decode($p['attributes_json'] ?? '[]', true) ?: [];
     $scentProfile = json_decode($p['scent_profile_json'] ?? '{}', true) ?: new \stdClass();
+    $colorOptions = json_decode($p['color_options_json'] ?? '[]', true) ?: [];
+    $sizeOptions = json_decode($p['size_options_json'] ?? '[]', true) ?: [];
+    $sizeChartImage = sanitizeString($p['size_chart_image'] ?? '') ?: '';
 
     $sizes = $variantsByProduct[$p['id']] ?? [];
     if (empty($sizes)) {
@@ -406,6 +418,12 @@ $formattedList = array_map(function($p) use ($variantsByProduct, $imagesByProduc
         'scentProfile' => $scentProfile,
         'scent_profile' => $scentProfile,
         'sizes' => $sizes,
+        'colorOptions' => $colorOptions,
+        'color_options' => $colorOptions,
+        'sizeOptions' => $sizeOptions,
+        'size_options' => $sizeOptions,
+        'sizeChartImage' => $sizeChartImage,
+        'size_chart_image' => $sizeChartImage,
         'shortDescription' => $p['short_description'],
         'description' => $p['description'] ?? '',
         'inventoryQty' => (int)($p['inventory_qty'] ?? 0),

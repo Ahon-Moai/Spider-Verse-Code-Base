@@ -488,7 +488,7 @@ export const OrderConfirmationPage: React.FC<OrderConfirmationPageProps> = ({
                 <div className="divide-y divide-zinc-200 border border-zinc-200 bg-[#FAF9F6]">
                   {order.items.map((item, idx) => (
                     <div
-                      key={`${item.product_name}-${item.selected_size}-${idx}`}
+                      key={`${item.product_name}-${item.selected_size}-${item.selected_color || ''}-${item.chosen_size || ''}-${idx}`}
                       className="px-4 py-3 flex items-center justify-between gap-4 text-xs"
                     >
                       <div className="min-w-0">
@@ -496,7 +496,10 @@ export const OrderConfirmationPage: React.FC<OrderConfirmationPageProps> = ({
                           {decodeDisplayText(item.product_name)}
                         </p>
                         <p className="font-mono text-[11px] text-zinc-500 tabular-nums">
-                          {decodeDisplayText(item.selected_size)} · Qty {item.quantity} × {currencySymbol}{' '}
+                          {decodeDisplayText(item.selected_size)}
+                          {item.selected_color ? ` · Color: ${decodeDisplayText(item.selected_color)}` : ''}
+                          {item.chosen_size ? ` · Size: ${decodeDisplayText(item.chosen_size)}` : ''}
+                          {' '}· Qty {item.quantity} × {currencySymbol}{' '}
                           {Number(item.unit_price).toLocaleString()}
                         </p>
                       </div>

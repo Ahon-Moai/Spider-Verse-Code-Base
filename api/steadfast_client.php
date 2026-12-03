@@ -131,9 +131,15 @@ function buildSteadfastOrderPayload(array $order, array $items = []): array {
     foreach ($items as $it) {
         $name = steadfastDecodeText($it['product_name'] ?? '');
         $size = steadfastDecodeText($it['selected_size'] ?? '');
+        $color = steadfastDecodeText($it['selected_color'] ?? '');
+        $chosenSize = steadfastDecodeText($it['chosen_size'] ?? '');
         $qty = (int)($it['quantity'] ?? 1);
         if ($name !== '') {
-            $itemParts[] = ($size !== '' ? "{$name} ({$size})" : $name) . " x{$qty}";
+            $meta = [];
+            if ($size !== '') $meta[] = $size;
+            if ($color !== '') $meta[] = "Color: {$color}";
+            if ($chosenSize !== '') $meta[] = "Size: {$chosenSize}";
+            $itemParts[] = (!empty($meta) ? "{$name} (" . implode(' · ', $meta) . ")" : $name) . " x{$qty}";
         }
     }
     $noteSegments = [];

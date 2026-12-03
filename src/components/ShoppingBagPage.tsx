@@ -28,8 +28,19 @@ interface ShoppingBagPageProps {
   appliedCoupon: string;
   onChangeCoupon: (code: string) => void;
   storeSettings?: any;
-  onUpdateQty: (productId: string, size: string, delta: number) => void;
-  onRemoveItem: (productId: string, size: string) => void;
+  onUpdateQty: (
+    productId: string,
+    size: string,
+    delta: number,
+    selectedColor?: string,
+    chosenSize?: string
+  ) => void;
+  onRemoveItem: (
+    productId: string,
+    size: string,
+    selectedColor?: string,
+    chosenSize?: string
+  ) => void;
   onNavigateHome: () => void;
   onNavigateShop: () => void;
   onNavigateToProduct: (product: FragranceProduct) => void;
@@ -82,6 +93,8 @@ export const ShoppingBagPage: React.FC<ShoppingBagPageProps> = ({
       items: items.map((it) => ({
         product_id: it.product.id,
         selected_size: it.selectedSize,
+        selected_color: it.selectedColor || undefined,
+        chosen_size: it.chosenSize || undefined,
         quantity: it.quantity,
       })),
     }).then((res) => {
@@ -134,6 +147,8 @@ export const ShoppingBagPage: React.FC<ShoppingBagPageProps> = ({
         items: items.map((it) => ({
           product_id: it.product.id,
           selected_size: it.selectedSize,
+          selected_color: it.selectedColor || undefined,
+          chosen_size: it.chosenSize || undefined,
           quantity: it.quantity,
         })),
       });
@@ -259,11 +274,13 @@ export const ShoppingBagPage: React.FC<ShoppingBagPageProps> = ({
               {/* Cart Items List */}
               <div className="bg-white border border-zinc-300 divide-y divide-zinc-200">
                 {items.map((item) => {
-                  const key = `${item.product.id}-${item.selectedSize}`;
+                  const key = `${item.product.id}-${item.selectedSize}-${item.selectedColor || ''}-${item.chosenSize || ''}`;
                   const quoteItem = quote?.items?.find(
                     (qi) =>
                       qi.product_id === item.product.id &&
-                      qi.selected_size === item.selectedSize
+                      qi.selected_size === item.selectedSize &&
+                      (qi.selected_color || '') === (item.selectedColor || '') &&
+                      (qi.chosen_size || '') === (item.chosenSize || '')
                   );
                   const unitPrice = quoteItem ? quoteItem.unit_price : item.price;
                   const lineSubtotal = unitPrice * item.quantity;
@@ -347,6 +364,22 @@ export const ShoppingBagPage: React.FC<ShoppingBagPageProps> = ({
                               <span>
                                 Variant: <strong className="text-[#08090B]">{decodeDisplayText(item.selectedSize)}</strong>
                               </span>
+                              {item.selectedColor && (
+                                <>
+                                  <span aria-hidden="true">·</span>
+                                  <span>
+                                    Color: <strong className="text-[#08090B]">{decodeDisplayText(item.selectedColor)}</strong>
+                                  </span>
+                                </>
+                              )}
+                              {item.chosenSize && (
+                                <>
+                                  <span aria-hidden="true">·</span>
+                                  <span>
+                                    Size: <strong className="text-[#08090B]">{decodeDisplayText(item.chosenSize)}</strong>
+                                  </span>
+                                </>
+                              )}
                               <span aria-hidden="true">·</span>
                               <span className="tabular-nums">
                                 Unit: {currencySymbol} {unitPrice.toLocaleString()}
@@ -365,7 +398,12 @@ export const ShoppingBagPage: React.FC<ShoppingBagPageProps> = ({
                           <button
                             type="button"
                             onClick={() =>
-                              onRemoveItem(item.product.id, item.selectedSize)
+                              onRemoveItem(
+                                item.product.id,
+                                item.selectedSize,
+                                item.selectedColor,
+                                item.chosenSize
+                              )
                             }
                             aria-label={`Remove ${decodeDisplayText(item.product.name)}`}
                             className="inline-flex items-center gap-1.5 text-xs font-mono uppercase tracking-wider text-zinc-500 hover:text-[#E10600] transition-colors py-1 px-2 -mr-2 cursor-pointer shrink-0"
@@ -386,7 +424,13 @@ export const ShoppingBagPage: React.FC<ShoppingBagPageProps> = ({
                               <button
                                 type="button"
                                 onClick={() =>
-                                  onUpdateQty(item.product.id, item.selectedSize, -1)
+                                  onUpdateQty(
+                                    item.product.id,
+                                    item.selectedSize,
+                                    -1,
+                                    item.selectedColor,
+                                    item.chosenSize
+                                  )
                                 }
                                 className="w-10 h-10 flex items-center justify-center text-[#08090B] hover:bg-zinc-200 transition-colors cursor-pointer"
                                 aria-label="Decrease quantity"
@@ -399,7 +443,13 @@ export const ShoppingBagPage: React.FC<ShoppingBagPageProps> = ({
                               <button
                                 type="button"
                                 onClick={() =>
-                                  onUpdateQty(item.product.id, item.selectedSize, 1)
+                                  onUpdateQty(
+                                    item.product.id,
+                                    item.selectedSize,
+                                    1,
+                                    item.selectedColor,
+                                    item.chosenSize
+                                  )
                                 }
                                 disabled={atMaxStock}
                                 className="w-10 h-10 flex items-center justify-center text-[#08090B] hover:bg-zinc-200 transition-colors cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed"

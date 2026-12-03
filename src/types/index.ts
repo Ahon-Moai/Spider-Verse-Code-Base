@@ -6,6 +6,11 @@ export interface DecantSize {
   image?: string; // custom size/bottle image URL
 }
 
+export interface ProductColorOption {
+  name: string;
+  hex?: string;
+}
+
 export interface FragranceAttribute {
   id: string;
   name: string; // e.g. "Longevity", "Sillage", "Projection", "Intensity"
@@ -60,6 +65,12 @@ export interface FragranceProduct {
   scentProfile?: ScentProfile;
   scent_profile?: ScentProfile;
   sizes: DecantSize[];
+  colorOptions?: ProductColorOption[];
+  color_options?: ProductColorOption[];
+  sizeOptions?: string[];
+  size_options?: string[];
+  sizeChartImage?: string;
+  size_chart_image?: string;
   concentration?: string; // e.g. "Eau de Parfum", "Extrait de Parfum"
   shortDescription?: string;
   description?: string;
@@ -71,6 +82,8 @@ export interface FragranceProduct {
 export interface CartItem {
   product: FragranceProduct;
   selectedSize: string;
+  selectedColor?: string;
+  chosenSize?: string;
   price: number;
   quantity: number;
 }
@@ -80,6 +93,8 @@ export interface OrderQuoteItem {
   product_name: string;
   brand_name: string;
   selected_size: string;
+  selected_color?: string | null;
+  chosen_size?: string | null;
   quantity: number;
   unit_price: number;
   line_total: number;
@@ -148,6 +163,8 @@ export interface CompletedOrderData {
     product_name: string;
     brand_name?: string;
     selected_size: string;
+    selected_color?: string | null;
+    chosen_size?: string | null;
     quantity: number;
     unit_price: number;
     line_total: number;

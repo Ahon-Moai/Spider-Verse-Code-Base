@@ -109,6 +109,8 @@ export async function fetchOrderQuote(payload: {
   items: Array<{
     product_id: string;
     selected_size: string;
+    selected_color?: string;
+    chosen_size?: string;
     quantity: number;
   }>;
 }): Promise<OrderQuoteResponse | null> {
@@ -163,6 +165,8 @@ export async function submitOrder(orderPayload: {
   items: Array<{
     product_id: string;
     selected_size: string;
+    selected_color?: string;
+    chosen_size?: string;
     quantity: number;
   }>;
 }) {

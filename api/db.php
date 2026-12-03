@@ -51,6 +51,31 @@ class Database {
                     // Column already exists
                 }
 
+                $productOptionColumns = [
+                    "color_options_json TEXT NULL",
+                    "size_options_json TEXT NULL",
+                    "size_chart_image VARCHAR(255) NULL",
+                ];
+                foreach ($productOptionColumns as $colDef) {
+                    try {
+                        self::$instance->exec("ALTER TABLE products ADD COLUMN {$colDef}");
+                    } catch (\Exception $e) {
+                        // Column already exists
+                    }
+                }
+
+                $orderItemOptionColumns = [
+                    "selected_color VARCHAR(100) NULL",
+                    "chosen_size VARCHAR(100) NULL",
+                ];
+                foreach ($orderItemOptionColumns as $colDef) {
+                    try {
+                        self::$instance->exec("ALTER TABLE order_items ADD COLUMN {$colDef}");
+                    } catch (\Exception $e) {
+                        // Column already exists
+                    }
+                }
+
                 try {
                     self::$instance->exec("ALTER TABLE product_variants ADD COLUMN image VARCHAR(255) NULL");
                 } catch (\Exception $e) {

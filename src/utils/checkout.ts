@@ -1,6 +1,21 @@
-import { FragranceProduct } from '../types';
+import { CartItem, FragranceProduct } from '../types';
 
 export type DeliveryZone = 'outside_dhaka' | 'inside_dhaka';
+
+export function matchesCartItem(
+  item: Pick<CartItem, 'product' | 'selectedSize' | 'selectedColor' | 'chosenSize'>,
+  productId: string,
+  size: string,
+  selectedColor?: string,
+  chosenSize?: string
+): boolean {
+  return (
+    item.product.id === productId &&
+    item.selectedSize === size &&
+    (item.selectedColor || '') === (selectedColor || '') &&
+    (item.chosenSize || '') === (chosenSize || '')
+  );
+}
 
 export function getItemMaxStock(
   product: FragranceProduct,

@@ -10,10 +10,13 @@ import {
   Image as ImageIcon,
   ChevronLeft,
   ChevronRight,
-  Check
+  Check,
+  Palette,
+  Ruler
 } from 'lucide-react';
 import { getErrorMessage } from '../services/api';
 import { ImageUploader } from './ImageUploader';
+import { ProductColorOption } from '../types';
 
 interface ProductVariant {
   id?: string;
@@ -50,7 +53,24 @@ interface Product {
   short_description?: string;
   description?: string;
   variants?: ProductVariant[];
+  color_options?: ProductColorOption[];
+  colorOptions?: ProductColorOption[];
+  size_options?: string[];
+  sizeOptions?: string[];
+  size_chart_image?: string;
+  sizeChartImage?: string;
 }
+
+const PRESET_SIZES = ['XS', 'S', 'M', 'L', 'XL', 'XXL', '3XL', 'Free Size'];
+const PRESET_COLORS: ProductColorOption[] = [
+  { name: 'Black', hex: '#111111' },
+  { name: 'White', hex: '#F5F5F5' },
+  { name: 'Red', hex: '#E10600' },
+  { name: 'Blue', hex: '#1D4ED8' },
+  { name: 'Gold', hex: '#D4AF37' },
+  { name: 'Silver', hex: '#9CA3AF' },
+  { name: 'Green', hex: '#15803D' },
+];
 
 const isFlagEnabled = (val: unknown): boolean =>
   val === true || val === 1 || val === '1';
@@ -93,6 +113,7 @@ export const ProductManager: React.FC<ProductManagerProps> = ({ csrfToken }) => 
   const [quickCatSlugEdited, setQuickCatSlugEdited] = useState(false);
   const [creatingCat, setCreatingCat] = useState(false);
   const [customVariantUploadIdx, setCustomVariantUploadIdx] = useState<Record<number, boolean>>({});
+  const [customSizeInput, setCustomSizeInput] = useState('');
 
   const fetchProducts = async () => {
     setLoading(true);
@@ -196,16 +217,30 @@ export const ProductManager: React.FC<ProductManagerProps> = ({ csrfToken }) => 
       is_featured: false,
       is_new_arrival: false,
       is_bookable: false,
-      variants: []
+      variants: [],
+      color_options: [],
+      size_options: [],
+      size_chart_image: ''
     });
     setShowQuickCategory(false);
     setCustomVariantUploadIdx({});
+    setCustomSizeInput('');
     setIsModalOpen(true);
   };
 
   const handleOpenEdit = (p: Product) => {
     const sp = p.scent_profile || p.scentProfile || {};
     const bookableFlag = isFlagEnabled(p.is_bookable) || isFlagEnabled(p.isBookable);
+    const existingColors = Array.isArray(p.color_options)
+      ? p.color_options
+      : Array.isArray(p.colorOptions)
+      ? p.colorOptions
+      : [];
+    const existingSizes = Array.isArray(p.size_options)
+      ? p.size_options
+      : Array.isArray(p.sizeOptions)
+      ? p.sizeOptions
+      : [];
     setEditingProduct({
       ...p,
       is_featured: isFlagEnabled(p.is_featured),
@@ -220,10 +255,17 @@ export const ProductManager: React.FC<ProductManagerProps> = ({ csrfToken }) => 
         : [],
       variants: Array.isArray(p.variants)
         ? p.variants.map((v) => ({ ...v, image: v.image || '' }))
-        : []
+        : [],
+      color_options: existingColors.map((c) => ({
+        name: c?.name || '',
+        hex: c?.hex || '#111111'
+      })),
+      size_options: existingSizes.filter((s) => typeof s === 'string' && s.trim() !== ''),
+      size_chart_image: p.size_chart_image || p.sizeChartImage || ''
     });
     setShowQuickCategory(false);
     setCustomVariantUploadIdx({});
+    setCustomSizeInput('');
     setIsModalOpen(true);
   };
 
@@ -255,6 +297,21 @@ export const ProductManager: React.FC<ProductManagerProps> = ({ csrfToken }) => 
         };
 
     const bookableFlag = isFlagEnabled(editingProduct.is_bookable);
+    const cleanedColors = (editingProduct.color_options || [])
+      .map((c) => ({
+        name: (c.name || '').trim(),
+        hex: (c.hex || '').trim()
+      }))
+      .filter((c) => c.name.length > 0);
+    const cleanedSizes = Array.from(
+      new Set(
+        (editingProduct.size_options || [])
+          .map((s) => s.trim())
+          .filter((s) => s.length > 0)
+      )
+    );
+    const cleanedSizeChart = (editingProduct.size_chart_image || '').trim();
+
     const payload = {
       ...editingProduct,
       brand: editingProduct.brand || '',
@@ -271,6 +328,12 @@ export const ProductManager: React.FC<ProductManagerProps> = ({ csrfToken }) => 
       attributes: isNew ? [] : editingProduct.attributes || [],
       is_bookable: bookableFlag,
       isBookable: bookableFlag,
+      color_options: cleanedColors,
+      colorOptions: cleanedColors,
+      size_options: cleanedSizes,
+      sizeOptions: cleanedSizes,
+      size_chart_image: cleanedSizeChart,
+      sizeChartImage: cleanedSizeChart,
       variants: (editingProduct.variants || []).map((v) => ({
         ...v,
         image: (v.image || '').trim()
@@ -1178,6 +1241,268 @@ export const ProductManager: React.FC<ProductManagerProps> = ({ csrfToken }) => 
                       );
                     })()
                   )}
+                </div>
+
+                {/* Color Options (Optional) */}
+                <div className="pt-5 border-t border-zinc-200/80 dark:border-zinc-800 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h4 className="text-xs font-semibold text-zinc-900 dark:text-zinc-100 flex items-center gap-2">
+                        <Palette className="w-3.5 h-3.5 text-zinc-400" />
+                        <span>Color Options (Optional)</span>
+                      </h4>
+                      <p className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-0.5">
+                        Customers can choose a color before ordering. Leave empty to hide color selection on the storefront.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const curr = editingProduct.color_options || [];
+                        setEditingProduct({
+                          ...editingProduct,
+                          color_options: [...curr, { name: '', hex: '#111111' }]
+                        });
+                      }}
+                      className="h-7 px-2.5 rounded-md border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 hover:bg-zinc-50 dark:hover:bg-zinc-800 text-[11px] font-medium text-zinc-700 dark:text-zinc-200 cursor-pointer transition-colors shrink-0"
+                    >
+                      + Add Color
+                    </button>
+                  </div>
+
+                  {/* Quick Color Presets */}
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-[10px] font-mono uppercase tracking-wider text-zinc-400 mr-1">
+                      Quick add:
+                    </span>
+                    {PRESET_COLORS.map((preset) => {
+                      const exists = (editingProduct.color_options || []).some(
+                        (c) => c.name.trim().toLowerCase() === preset.name.toLowerCase()
+                      );
+                      return (
+                        <button
+                          key={preset.name}
+                          type="button"
+                          disabled={exists}
+                          onClick={() => {
+                            if (exists) return;
+                            const curr = editingProduct.color_options || [];
+                            setEditingProduct({
+                              ...editingProduct,
+                              color_options: [...curr, { ...preset }]
+                            });
+                          }}
+                          className={`inline-flex items-center gap-1.5 h-6 px-2 rounded-md border text-[11px] transition-colors ${
+                            exists
+                              ? 'border-zinc-200 dark:border-zinc-800 bg-zinc-100 dark:bg-zinc-900 text-zinc-400 opacity-55 cursor-not-allowed'
+                              : 'border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 text-zinc-700 dark:text-zinc-200 hover:border-zinc-400 cursor-pointer'
+                          }`}
+                        >
+                          <span
+                            className="w-2.5 h-2.5 rounded-full border border-black/15 shrink-0"
+                            style={{ backgroundColor: preset.hex }}
+                          />
+                          <span>{preset.name}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {(editingProduct.color_options || []).length > 0 && (
+                    <div className="space-y-2">
+                      {(editingProduct.color_options || []).map((c, idx) => (
+                        <div
+                          key={idx}
+                          className="flex items-center gap-2 bg-zinc-50 dark:bg-zinc-900/50 p-2.5 rounded-lg border border-zinc-200/80 dark:border-zinc-800"
+                        >
+                          <input
+                            type="color"
+                            value={c.hex && /^#[0-9a-fA-F]{6}$/.test(c.hex) ? c.hex : '#111111'}
+                            onChange={(e) => {
+                              const next = [...(editingProduct.color_options || [])];
+                              next[idx] = { ...next[idx], hex: e.target.value };
+                              setEditingProduct({ ...editingProduct, color_options: next });
+                            }}
+                            title="Pick swatch color"
+                            className="w-9 h-9 p-0.5 rounded border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-950 cursor-pointer shrink-0"
+                          />
+                          <input
+                            type="text"
+                            value={c.name || ''}
+                            placeholder="Color name (e.g. Rosso Corsa, Matte Black)"
+                            onChange={(e) => {
+                              const next = [...(editingProduct.color_options || [])];
+                              next[idx] = { ...next[idx], name: e.target.value };
+                              setEditingProduct({ ...editingProduct, color_options: next });
+                            }}
+                            className="flex-1 h-9 rounded-md bg-white dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 px-3 text-xs text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-zinc-900"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const next = (editingProduct.color_options || []).filter(
+                                (_, i) => i !== idx
+                              );
+                              setEditingProduct({ ...editingProduct, color_options: next });
+                            }}
+                            className="p-1.5 rounded-md text-zinc-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:text-rose-400 dark:hover:bg-rose-950/40 cursor-pointer transition-colors"
+                            title="Remove Color"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Size Selection & Size Chart (Optional) */}
+                <div className="pt-5 border-t border-zinc-200/80 dark:border-zinc-800 space-y-4">
+                  <div>
+                    <h4 className="text-xs font-semibold text-zinc-900 dark:text-zinc-100 flex items-center gap-2">
+                      <Ruler className="w-3.5 h-3.5 text-zinc-400" />
+                      <span>Sizes &amp; Size Chart (Optional)</span>
+                    </h4>
+                    <p className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-0.5">
+                      Add selectable sizes or attach a size chart image. Both stay hidden on the storefront if left empty.
+                    </p>
+                  </div>
+
+                  {/* Quick Size Presets + Custom Size Input */}
+                  <div className="space-y-2.5">
+                    <span className="block text-xs font-medium text-zinc-700 dark:text-zinc-300">
+                      Available Sizes
+                    </span>
+
+                    <div className="flex flex-wrap gap-1.5">
+                      {PRESET_SIZES.map((presetSize) => {
+                        const activeSizes = editingProduct.size_options || [];
+                        const isSelected = activeSizes.some(
+                          (s) => s.toLowerCase() === presetSize.toLowerCase()
+                        );
+                        return (
+                          <button
+                            key={presetSize}
+                            type="button"
+                            onClick={() => {
+                              const next = isSelected
+                                ? activeSizes.filter(
+                                    (s) => s.toLowerCase() !== presetSize.toLowerCase()
+                                  )
+                                : [...activeSizes, presetSize];
+                              setEditingProduct({ ...editingProduct, size_options: next });
+                            }}
+                            className={`h-8 px-3 rounded-md border text-xs font-mono font-medium transition-colors cursor-pointer ${
+                              isSelected
+                                ? 'border-zinc-950 bg-zinc-950 text-white dark:border-zinc-100 dark:bg-zinc-100 dark:text-zinc-950'
+                                : 'border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 text-zinc-700 dark:text-zinc-300 hover:border-zinc-400'
+                            }`}
+                          >
+                            {presetSize}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <div className="flex items-center gap-2 max-w-sm">
+                      <input
+                        type="text"
+                        value={customSizeInput}
+                        onChange={(e) => setCustomSizeInput(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            const val = customSizeInput.trim();
+                            if (!val) return;
+                            const curr = editingProduct.size_options || [];
+                            if (!curr.some((s) => s.toLowerCase() === val.toLowerCase())) {
+                              setEditingProduct({
+                                ...editingProduct,
+                                size_options: [...curr, val]
+                              });
+                            }
+                            setCustomSizeInput('');
+                          }
+                        }}
+                        placeholder="Add custom size (e.g. 40, 42, 1:18)"
+                        className="flex-1 h-8 rounded-md bg-white dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 px-3 text-xs text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-zinc-900"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const val = customSizeInput.trim();
+                          if (!val) return;
+                          const curr = editingProduct.size_options || [];
+                          if (!curr.some((s) => s.toLowerCase() === val.toLowerCase())) {
+                            setEditingProduct({
+                              ...editingProduct,
+                              size_options: [...curr, val]
+                            });
+                          }
+                          setCustomSizeInput('');
+                        }}
+                        className="h-8 px-3 rounded-md border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 hover:bg-zinc-50 dark:hover:bg-zinc-800 text-[11px] font-medium text-zinc-700 dark:text-zinc-200 cursor-pointer shrink-0"
+                      >
+                        + Add Size
+                      </button>
+                    </div>
+
+                    {(editingProduct.size_options || []).length > 0 && (
+                      <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                        {(editingProduct.size_options || []).map((sz) => (
+                          <span
+                            key={sz}
+                            className="inline-flex items-center gap-1.5 h-7 px-2.5 rounded-md bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 text-xs font-mono text-zinc-800 dark:text-zinc-200"
+                          >
+                            <span>{sz}</span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setEditingProduct({
+                                  ...editingProduct,
+                                  size_options: (editingProduct.size_options || []).filter(
+                                    (item) => item !== sz
+                                  )
+                                })
+                              }
+                              className="text-zinc-400 hover:text-rose-600 cursor-pointer"
+                              aria-label={`Remove size ${sz}`}
+                            >
+                              <X className="w-3 h-3" />
+                            </button>
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Size Chart Image Uploader */}
+                  <div className="space-y-2 pt-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-medium text-zinc-700 dark:text-zinc-300">
+                        Size Chart Image (Optional)
+                      </span>
+                      {editingProduct.size_chart_image && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setEditingProduct({ ...editingProduct, size_chart_image: '' })
+                          }
+                          className="text-[11px] font-medium text-rose-600 hover:text-rose-700 cursor-pointer"
+                        >
+                          Remove Size Chart
+                        </button>
+                      )}
+                    </div>
+                    <ImageUploader
+                      value={editingProduct.size_chart_image || ''}
+                      onChange={(url) =>
+                        setEditingProduct({ ...editingProduct, size_chart_image: url })
+                      }
+                      placeholder="Upload a size chart image or paste image URL"
+                      csrfToken={csrfToken}
+                    />
+                  </div>
                 </div>
               </div>
 

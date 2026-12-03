@@ -102,7 +102,7 @@ if ($method === 'GET') {
     $order['remaining_cod_amount'] = $remainingCod;
     $order['payment_verification_status'] = $order['payment_verification_status'] ?: 'pending_verification';
 
-    $itemStmt = $db->prepare("SELECT id, product_id, product_name, brand_name, selected_size, quantity, unit_price, line_total FROM order_items WHERE order_id = ?");
+    $itemStmt = $db->prepare("SELECT id, product_id, product_name, brand_name, selected_size, selected_color, chosen_size, quantity, unit_price, line_total FROM order_items WHERE order_id = ?");
     $itemStmt->execute([$order['id']]);
     $items = $itemStmt->fetchAll();
 
@@ -144,14 +144,37 @@ if ($method === 'GET') {
             foreach ($itemsInput as $item) {
                 $productId = sanitizeString($item['product_id'] ?? $item['productId'] ?? null);
                 $size = sanitizeString($item['selected_size'] ?? $item['selectedSize'] ?? null);
+                $selectedColor = sanitizeString($item['selected_color'] ?? $item['selectedColor'] ?? '');
+                $chosenSize = sanitizeString($item['chosen_size'] ?? $item['chosenSize'] ?? '');
                 $qty = max(1, (int)($item['quantity'] ?? 1));
 
                 if (!$productId || !$size) continue;
 
-                $pStmt = $db->prepare("SELECT id, name, brand, starting_price, inventory_qty, is_bookable FROM products WHERE id = ? AND status = 'published' LIMIT 1");
+                $pStmt = $db->prepare("SELECT id, name, brand, starting_price, inventory_qty, is_bookable, color_options_json, size_options_json FROM products WHERE id = ? AND status = 'published' LIMIT 1");
                 $pStmt->execute([$productId]);
                 $prod = $pStmt->fetch();
                 if (!$prod) continue;
+
+                if ($selectedColor !== '') {
+                    $allowedColors = json_decode($prod['color_options_json'] ?? '[]', true) ?: [];
+                    foreach ($allowedColors as $cOpt) {
+                        $cName = is_array($cOpt) ? ($cOpt['name'] ?? '') : (string)$cOpt;
+                        if ($cName !== '' && strcasecmp(decodeHtmlString($cName, true), decodeHtmlString($selectedColor, true)) === 0) {
+                            $selectedColor = $cName;
+                            break;
+                        }
+                    }
+                }
+                if ($chosenSize !== '') {
+                    $allowedSizes = json_decode($prod['size_options_json'] ?? '[]', true) ?: [];
+                    foreach ($allowedSizes as $sOpt) {
+                        $sName = is_string($sOpt) ? $sOpt : (string)($sOpt['name'] ?? $sOpt['size'] ?? '');
+                        if ($sName !== '' && strcasecmp(decodeHtmlString($sName, true), decodeHtmlString($chosenSize, true)) === 0) {
+                            $chosenSize = $sName;
+                            break;
+                        }
+                    }
+                }
 
                 if (!empty($prod['is_bookable'])) {
                     $hasBookableProd = true;
@@ -191,6 +214,8 @@ if ($method === 'GET') {
                     'product_name' => $prod['name'],
                     'brand_name' => $prod['brand'],
                     'selected_size' => $size,
+                    'selected_color' => $selectedColor ?: null,
+                    'chosen_size' => $chosenSize ?: null,
                     'quantity' => $qty,
                     'unit_price' => $unitPrice,
                     'line_total' => $lineTotal,
@@ -323,7 +348,7 @@ if ($method === 'GET') {
         $dupStmt->execute([$idempotencyKey]);
         $existingOrder = $dupStmt->fetch();
         if ($existingOrder) {
-            $existingItemsStmt = $db->prepare("SELECT product_id, product_name, brand_name, selected_size, quantity, unit_price, line_total FROM order_items WHERE order_id = ?");
+            $existingItemsStmt = $db->prepare("SELECT product_id, product_name, brand_name, selected_size, selected_color, chosen_size, quantity, unit_price, line_total FROM order_items WHERE order_id = ?");
             $existingItemsStmt->execute([$existingOrder['id']]);
             $existingItems = $existingItemsStmt->fetchAll();
 
@@ -395,6 +420,8 @@ if ($method === 'GET') {
     foreach ($itemsInput as $item) {
         $productId = sanitizeString($item['product_id'] ?? $item['productId'] ?? null);
         $size = sanitizeString($item['selected_size'] ?? $item['selectedSize'] ?? null);
+        $selectedColor = sanitizeString($item['selected_color'] ?? $item['selectedColor'] ?? '');
+        $chosenSize = sanitizeString($item['chosen_size'] ?? $item['chosenSize'] ?? '');
         $qty = (int)($item['quantity'] ?? 1);
 
         if (!$productId || !$size || $qty <= 0) {
@@ -402,11 +429,32 @@ if ($method === 'GET') {
         }
 
         // Get product
-        $pStmt = $db->prepare("SELECT id, name, brand, starting_price, inventory_qty, is_bookable FROM products WHERE id = ? AND status = 'published' LIMIT 1");
+        $pStmt = $db->prepare("SELECT id, name, brand, starting_price, inventory_qty, is_bookable, color_options_json, size_options_json FROM products WHERE id = ? AND status = 'published' LIMIT 1");
         $pStmt->execute([$productId]);
         $prod = $pStmt->fetch();
         if (!$prod) {
             jsonError("Product $productId not found or unavailable", 400);
+        }
+
+        if ($selectedColor !== '') {
+            $allowedColors = json_decode($prod['color_options_json'] ?? '[]', true) ?: [];
+            foreach ($allowedColors as $cOpt) {
+                $cName = is_array($cOpt) ? ($cOpt['name'] ?? '') : (string)$cOpt;
+                if ($cName !== '' && strcasecmp(decodeHtmlString($cName, true), decodeHtmlString($selectedColor, true)) === 0) {
+                    $selectedColor = $cName;
+                    break;
+                }
+            }
+        }
+        if ($chosenSize !== '') {
+            $allowedSizes = json_decode($prod['size_options_json'] ?? '[]', true) ?: [];
+            foreach ($allowedSizes as $sOpt) {
+                $sName = is_string($sOpt) ? $sOpt : (string)($sOpt['name'] ?? $sOpt['size'] ?? '');
+                if ($sName !== '' && strcasecmp(decodeHtmlString($sName, true), decodeHtmlString($chosenSize, true)) === 0) {
+                    $chosenSize = $sName;
+                    break;
+                }
+            }
         }
 
         if (!empty($prod['is_bookable'])) {
@@ -457,6 +505,8 @@ if ($method === 'GET') {
             'product_name' => $prod['name'],
             'brand_name' => $prod['brand'],
             'selected_size' => $size,
+            'selected_color' => $selectedColor ?: null,
+            'chosen_size' => $chosenSize ?: null,
             'quantity' => $qty,
             'unit_price' => $unitPrice,
             'line_total' => $lineTotal
@@ -662,7 +712,7 @@ if ($method === 'GET') {
         $orderId = $db->lastInsertId();
 
         // 4. Insert Order Items & Deduct Stock
-        $itemIns = $db->prepare("INSERT INTO order_items (order_id, product_id, product_name, brand_name, selected_size, quantity, unit_price, line_total) VALUES (?, ?, ?, ?, ?, ?, ?, ?)");
+        $itemIns = $db->prepare("INSERT INTO order_items (order_id, product_id, product_name, brand_name, selected_size, selected_color, chosen_size, quantity, unit_price, line_total) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
         $stockDeductVar = $db->prepare("UPDATE product_variants SET stock_qty = CASE WHEN stock_qty >= ? THEN stock_qty - ? ELSE 0 END WHERE id = ?");
         $stockDeductProd = $db->prepare("UPDATE products SET inventory_qty = CASE WHEN inventory_qty >= ? THEN inventory_qty - ? ELSE 0 END WHERE id = ?");
         $logIns = $db->prepare("INSERT INTO inventory_logs (product_id, variant_id, change_qty, previous_qty, new_qty, reason, created_by) VALUES (?, ?, ?, 0, 0, 'order_placed', 'customer')");
@@ -674,6 +724,8 @@ if ($method === 'GET') {
                 $vItem['product_name'],
                 $vItem['brand_name'],
                 $vItem['selected_size'],
+                $vItem['selected_color'],
+                $vItem['chosen_size'],
                 $vItem['quantity'],
                 $vItem['unit_price'],
                 $vItem['line_total']
