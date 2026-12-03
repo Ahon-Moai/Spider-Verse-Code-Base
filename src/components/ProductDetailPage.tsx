@@ -11,7 +11,7 @@ import {
   X,
 } from 'lucide-react';
 import { FragranceProduct, DecantSize } from '../types';
-import { getItemMaxStock, getShippingConfig } from '../utils/checkout';
+import { decodeDisplayText, getItemMaxStock, getShippingConfig } from '../utils/checkout';
 import {
   BOOKING_ADVANCE_PERCENTAGE,
   computeBookingAdvanceSplit,
@@ -134,13 +134,14 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
       galleryTrackRef.current.scrollTo({ left: 0, behavior: 'auto' });
     }
     if (product?.id) {
+      document.title = `${decodeDisplayText(product.name)} — SPIDER VERSE`;
       window.scrollTo({ top: 0, behavior: 'smooth' });
       if (lastTrackedProductIdRef.current !== product.id) {
         lastTrackedProductIdRef.current = product.id;
         trackViewContent(product);
       }
     }
-  }, [product?.id]);
+  }, [product?.id, product?.name]);
 
   useEffect(() => {
     const handleResize = () => {
@@ -342,13 +343,18 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
     }
   };
 
+  const displayName = decodeDisplayText(product.name);
+  const displayCategory = decodeDisplayText(product.category);
+  const displayShortDesc = decodeDisplayText(product.shortDescription);
+  const displayVariantSize = decodeDisplayText(currentSize.size);
+
   const sp = product.scentProfile || product.scent_profile || {};
-  const fullDescription = (
+  const fullDescription = decodeDisplayText(
     product.description ||
-    sp.scentDescription ||
-    product.shortDescription ||
-    ''
-  ).trim();
+      sp.scentDescription ||
+      product.shortDescription ||
+      ''
+  );
 
   const handleAddToCartClick = () => {
     onAddToCart(product, currentSize.size, currentSize.price, quantity);
@@ -382,17 +388,17 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
             >
               Home
             </button>
-            {product.category && (
+            {displayCategory && (
               <>
                 <ChevronRight className="w-3 h-3 text-zinc-500 shrink-0" />
                 <span className="uppercase tracking-wider text-zinc-400 shrink-0">
-                  {product.category}
+                  {displayCategory}
                 </span>
               </>
             )}
             <ChevronRight className="w-3 h-3 text-zinc-500 shrink-0" />
             <span className="text-white font-semibold truncate uppercase">
-              {product.name}
+              {displayName}
             </span>
           </div>
 
@@ -448,7 +454,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                     >
                       <img
                         src={img}
-                        alt={`${product.name} view ${idx + 1}`}
+                        alt={`${displayName} view ${idx + 1}`}
                         draggable={false}
                         className="w-full h-full object-contain pointer-events-none transition-transform duration-150 ease-out"
                         style={
@@ -518,7 +524,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                   >
                     <img
                       src={img}
-                      alt={`${product.name} thumbnail ${idx + 1}`}
+                      alt={`${displayName} thumbnail ${idx + 1}`}
                       className="w-full h-full object-contain"
                       referrerPolicy="no-referrer"
                     />
@@ -530,7 +536,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
 
           {/* Purchase Module */}
           <div className="lg:col-span-5 bg-white p-6 sm:p-8 border border-zinc-300 space-y-6 lg:sticky lg:top-24">
-            {(bookable || product.category) && (
+            {(bookable || displayCategory) && (
               <div className="flex items-center justify-between gap-3 border-b border-zinc-200 pb-3 text-[11px] font-mono uppercase tracking-[0.16em]">
                 {bookable ? (
                   <span className="inline-flex items-center gap-1.5 bg-[#E10600]/10 border border-[#E10600]/30 text-[#E10600] px-2.5 py-1 font-bold text-[10px]">
@@ -539,8 +545,8 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                 ) : (
                   <span />
                 )}
-                {product.category && (
-                  <span className="text-zinc-500 truncate">{product.category}</span>
+                {displayCategory && (
+                  <span className="text-zinc-500 truncate">{displayCategory}</span>
                 )}
               </div>
             )}
@@ -548,11 +554,11 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
             {/* Product Title */}
             <div>
               <h1 className="font-display font-black text-3xl sm:text-4xl lg:text-5xl text-[#08090B] uppercase tracking-tight leading-[0.94]">
-                {product.name}
+                {displayName}
               </h1>
-              {product.shortDescription && (
+              {displayShortDesc && (
                 <p className="text-xs sm:text-sm text-zinc-600 leading-relaxed mt-3">
-                  {product.shortDescription}
+                  {displayShortDesc}
                 </p>
               )}
             </div>
@@ -562,7 +568,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
               <div className="bg-[#08090B] text-white p-4 sm:p-5 flex items-center justify-between border-b-2 border-[#E10600]">
                 <div>
                   <span className="font-mono text-[10px] tracking-[0.18em] text-[#9CA3AF] uppercase block">
-                    {hasVariants ? `${currentSize.size} · ` : ''}
+                    {hasVariants ? `${displayVariantSize} · ` : ''}
                     {quantity}x Unit
                   </span>
                   <span className="font-mono text-2xl sm:text-3xl font-bold text-white tabular-nums mt-0.5 block">
@@ -636,7 +642,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                         }`}
                       >
                         <span className="text-xs font-mono font-bold uppercase block">
-                          {s.size}
+                          {decodeDisplayText(s.size)}
                         </span>
                         <span
                           className={`text-[11px] font-mono block tabular-nums mt-0.5 ${
@@ -761,7 +767,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                 <div className="relative w-full aspect-square bg-transparent sm:bg-[#FAF9F6] flex items-center justify-center overflow-hidden border-0 sm:border-b sm:border-zinc-200/70">
                   <img
                     src={relProd.image}
-                    alt={relProd.name}
+                    alt={decodeDisplayText(relProd.name)}
                     className="w-full h-full object-contain group-hover:scale-105 transition-transform duration-500"
                     referrerPolicy="no-referrer"
                   />
@@ -774,11 +780,11 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                 <div className="px-0 pt-2.5 pb-1 sm:p-4">
                   {relProd.category && (
                     <span className="text-[10px] font-mono tracking-[0.14em] text-zinc-500 uppercase">
-                      {relProd.category}
+                      {decodeDisplayText(relProd.category)}
                     </span>
                   )}
                   <h4 className="font-display text-base sm:text-lg font-bold uppercase text-[#08090B] mt-0.5 line-clamp-2 sm:line-clamp-1 group-hover:text-[#E10600] transition-colors">
-                    {relProd.name}
+                    {decodeDisplayText(relProd.name)}
                   </h4>
                   <p className="text-xs font-mono font-bold text-[#08090B] mt-1 tabular-nums">
                     From {currencySymbol} {relProd.startingPrice.toLocaleString()}
@@ -800,7 +806,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
           {/* Top Bar */}
           <div className="flex items-center justify-between px-4 py-3 border-b border-white/15 bg-[#08090B] text-white shrink-0">
             <span className="font-mono text-xs uppercase tracking-wider text-[#C4C9D4] truncate pr-3">
-              {product.name} · {mobileZoomLevel}x
+              {displayName} · {mobileZoomLevel}x
             </span>
             <button
               type="button"
@@ -821,7 +827,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
           >
             <img
               src={activeImage}
-              alt={`${product.name} zoomed view`}
+              alt={`${displayName} zoomed view`}
               className="object-contain transition-all duration-200"
               style={
                 mobileZoomLevel === 1

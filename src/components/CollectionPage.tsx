@@ -4,7 +4,7 @@ import {
   ShoppingBag,
   ArrowLeft,
 } from 'lucide-react';
-import { FragranceProduct, Collection, DecantSize } from '../types';
+import { FragranceProduct, Collection } from '../types';
 import { fetchCollectionBySlug, fetchPublicProducts } from '../services/api';
 import {
   BOOKING_ADVANCE_PERCENTAGE,
@@ -25,18 +25,14 @@ const CollectionProductCard: React.FC<{
   onNavigateToProduct: (product: FragranceProduct) => void;
   onAddToCart: (product: FragranceProduct, size: string, price: number, qty: number) => void;
 }> = ({ product, onNavigateToProduct, onAddToCart }) => {
-  const defaultSize = product.sizes?.[0] || { size: 'Standard', price: product.startingPrice };
-  const [selectedSize, setSelectedSize] = useState<DecantSize>(defaultSize);
+  const selectedSize = product.sizes?.[0] || { size: 'Standard', price: product.startingPrice };
   const bookable = isProductBookable(product);
-  const hasMultipleVariants = (product.sizes?.length || 0) > 1;
   const bookingSplit = bookable
     ? computeBookingAdvanceSplit(selectedSize.price, BOOKING_ADVANCE_PERCENTAGE)
     : null;
 
   const displayName = decodeDisplayText(product.name);
   const displayBrand = decodeDisplayText(product.brand);
-  const displayVariant = decodeDisplayText(selectedSize.size);
-  const displayCategory = decodeDisplayText(product.category);
 
   return (
     <div
@@ -63,56 +59,18 @@ const CollectionProductCard: React.FC<{
           <div className="hidden sm:block absolute top-0 left-0 w-0 group-hover:w-full h-[2px] bg-[#E10600] transition-all duration-300" />
         </div>
 
-        <div className="p-3 sm:p-4 pb-2 sm:pb-2.5 space-y-1.5 flex-1 flex flex-col justify-between">
-          <div className="space-y-1">
-            <div className="flex items-center justify-between gap-2 text-[10px] font-mono tracking-[0.12em] sm:tracking-[0.14em] text-zinc-500 uppercase">
-              <span className="truncate">{displayBrand}</span>
-              {product.gender && (
-                <span className="text-[#E10600] font-semibold shrink-0">
-                  {formatDivisionLabel(product.gender)}
-                </span>
-              )}
-            </div>
-            <h3 className="font-display text-base sm:text-xl font-bold uppercase text-[#08090B] leading-tight line-clamp-2 group-hover:text-[#E10600] transition-colors">
-              {displayName}
-            </h3>
+        <div className="p-3 sm:p-4 pb-2.5 sm:pb-3 space-y-1 flex-1 flex flex-col justify-start">
+          <div className="flex items-center justify-between gap-2 text-[10px] font-mono tracking-[0.12em] sm:tracking-[0.14em] text-zinc-500 uppercase">
+            <span className="truncate">{displayBrand}</span>
+            {product.gender && (
+              <span className="text-[#E10600] font-semibold shrink-0">
+                {formatDivisionLabel(product.gender)}
+              </span>
+            )}
           </div>
-
-          {hasMultipleVariants ? (
-            <div
-              className="flex flex-wrap gap-1 pt-1"
-              onClick={(e) => e.stopPropagation()}
-            >
-              {product.sizes.slice(0, 4).map((sz, idx) => {
-                const isActive = sz.size === selectedSize.size;
-                return (
-                  <button
-                    key={sz.size || idx}
-                    type="button"
-                    onClick={() => setSelectedSize(sz)}
-                    className={`px-2 py-0.5 font-mono text-[10px] uppercase tracking-wider border transition-colors cursor-pointer max-w-full truncate ${
-                      isActive
-                        ? 'bg-[#08090B] text-white border-[#08090B] font-semibold'
-                        : 'bg-[#F4F2EE] text-[#08090B] border-zinc-300 hover:border-[#08090B]'
-                    }`}
-                  >
-                    {decodeDisplayText(sz.size)}
-                  </button>
-                );
-              })}
-              {product.sizes.length > 4 && (
-                <span className="font-mono text-[10px] text-zinc-400 self-center pl-0.5">
-                  +{product.sizes.length - 4}
-                </span>
-              )}
-            </div>
-          ) : (
-            <p className="text-[11px] font-mono text-zinc-500 uppercase truncate pt-0.5">
-              {displayVariant && displayVariant.toLowerCase() !== displayName.toLowerCase()
-                ? displayVariant
-                : displayCategory || 'Collector Edition'}
-            </p>
-          )}
+          <h3 className="font-display text-base sm:text-xl font-bold uppercase text-[#08090B] leading-tight line-clamp-2 group-hover:text-[#E10600] transition-colors">
+            {displayName}
+          </h3>
         </div>
       </div>
 
@@ -124,13 +82,9 @@ const CollectionProductCard: React.FC<{
           <span className="font-mono text-sm sm:text-base font-bold text-[#08090B] shrink-0">
             ৳ {selectedSize.price.toLocaleString()}
           </span>
-          {bookable && bookingSplit ? (
+          {bookable && bookingSplit && (
             <span className="font-mono text-[10px] font-semibold text-[#E10600] truncate">
               {BOOKING_ADVANCE_PERCENTAGE}% Adv · ৳{bookingSplit.advanceAmount.toLocaleString()}
-            </span>
-          ) : (
-            <span className="font-mono text-[10px] text-zinc-500 uppercase tracking-wider truncate">
-              {hasMultipleVariants ? displayVariant : displayCategory || 'Ready to Ship'}
             </span>
           )}
         </div>
@@ -286,9 +240,9 @@ export const CollectionPage: React.FC<CollectionPageProps> = ({
             {collection?.title || (collectionSlug === 'all' ? 'All Products' : ucwords(collectionSlug.replace(/-/g, ' ')))}
           </h1>
           <p className="text-xs sm:text-sm text-[#C4C9D4] max-w-2xl leading-relaxed">
-            {collection?.description && !/fragrance|decant|flacon/i.test(collection.description)
-              ? collection.description
-              : 'Precision Formula 1 diecast toy cars and RC race models engineered for display and high-speed play.'}
+            {collection?.description && !/fragrance|decant|flacon|formula 1/i.test(collection.description)
+              ? decodeDisplayText(collection.description)
+              : 'Explore curated collectibles and exclusive editions from SPIDER VERSE.'}
           </p>
           <div className="pt-2 flex items-center gap-3 text-xs font-mono text-[#9CA3AF] tabular-nums">
             <span>{filteredProducts.length} Models Available</span>

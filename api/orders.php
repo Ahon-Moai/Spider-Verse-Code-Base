@@ -157,9 +157,19 @@ if ($method === 'GET') {
                     $hasBookableProd = true;
                 }
 
-                $vStmt = $db->prepare("SELECT id, price, stock_qty FROM product_variants WHERE product_id = ? AND size = ? LIMIT 1");
+                $vStmt = $db->prepare("SELECT id, size, price, stock_qty FROM product_variants WHERE product_id = ? AND size = ? LIMIT 1");
                 $vStmt->execute([$productId, $size]);
                 $variant = $vStmt->fetch();
+                if (!$variant) {
+                    $allVarStmt = $db->prepare("SELECT id, size, price, stock_qty FROM product_variants WHERE product_id = ?");
+                    $allVarStmt->execute([$productId]);
+                    foreach ($allVarStmt->fetchAll() as $candidateVar) {
+                        if (strcasecmp(decodeHtmlString($candidateVar['size'], true), decodeHtmlString($size, true)) === 0) {
+                            $variant = $candidateVar;
+                            break;
+                        }
+                    }
+                }
 
                 $unitPrice = $variant ? (float)$variant['price'] : (float)$prod['starting_price'];
                 $availableStock = $variant ? (int)$variant['stock_qty'] : (int)$prod['inventory_qty'];
@@ -404,9 +414,19 @@ if ($method === 'GET') {
         }
 
         // Get variant price from DB (or base product price only if product has zero variants configured)
-        $vStmt = $db->prepare("SELECT id, price, stock_qty FROM product_variants WHERE product_id = ? AND size = ? LIMIT 1");
+        $vStmt = $db->prepare("SELECT id, size, price, stock_qty FROM product_variants WHERE product_id = ? AND size = ? LIMIT 1");
         $vStmt->execute([$productId, $size]);
         $variant = $vStmt->fetch();
+        if (!$variant) {
+            $allVarStmt = $db->prepare("SELECT id, size, price, stock_qty FROM product_variants WHERE product_id = ?");
+            $allVarStmt->execute([$productId]);
+            foreach ($allVarStmt->fetchAll() as $candidateVar) {
+                if (strcasecmp(decodeHtmlString($candidateVar['size'], true), decodeHtmlString($size, true)) === 0) {
+                    $variant = $candidateVar;
+                    break;
+                }
+            }
+        }
 
         if (!$variant) {
             $cntStmt = $db->prepare("SELECT COUNT(*) FROM product_variants WHERE product_id = ?");

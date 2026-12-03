@@ -92,17 +92,17 @@ if ($method === 'GET') {
     $shortDescription = sanitizeString($input['short_description'] ?? $input['shortDescription'] ?? '');
     $description = sanitizeString($input['description'] ?? '');
     $image = sanitizeString($input['image'] ?? '/src/assets/images/element_pure_portions_bottle_1791911761812.jpg');
-    $notes = is_array($input['notes'] ?? null) ? json_encode($input['notes']) : json_encode([]);
-    $topNotes = is_array($input['top_notes'] ?? $input['topNotes'] ?? null) ? json_encode($input['top_notes'] ?? $input['topNotes']) : json_encode([]);
-    $heartNotes = is_array($input['heart_notes'] ?? $input['heartNotes'] ?? null) ? json_encode($input['heart_notes'] ?? $input['heartNotes']) : json_encode([]);
-    $baseNotes = is_array($input['base_notes'] ?? $input['baseNotes'] ?? null) ? json_encode($input['base_notes'] ?? $input['baseNotes']) : json_encode([]);
-    $attributesJson = is_array($input['attributes'] ?? $input['attributes_json'] ?? null) ? json_encode($input['attributes'] ?? $input['attributes_json']) : json_encode([]);
+    $notes = is_array($input['notes'] ?? null) ? json_encode(decodeRecursive($input['notes']), JSON_UNESCAPED_UNICODE) : json_encode([]);
+    $topNotes = is_array($input['top_notes'] ?? $input['topNotes'] ?? null) ? json_encode(decodeRecursive($input['top_notes'] ?? $input['topNotes']), JSON_UNESCAPED_UNICODE) : json_encode([]);
+    $heartNotes = is_array($input['heart_notes'] ?? $input['heartNotes'] ?? null) ? json_encode(decodeRecursive($input['heart_notes'] ?? $input['heartNotes']), JSON_UNESCAPED_UNICODE) : json_encode([]);
+    $baseNotes = is_array($input['base_notes'] ?? $input['baseNotes'] ?? null) ? json_encode(decodeRecursive($input['base_notes'] ?? $input['baseNotes']), JSON_UNESCAPED_UNICODE) : json_encode([]);
+    $attributesJson = is_array($input['attributes'] ?? $input['attributes_json'] ?? null) ? json_encode(decodeRecursive($input['attributes'] ?? $input['attributes_json']), JSON_UNESCAPED_UNICODE) : json_encode([]);
 
     $scentProfileData = $input['scent_profile'] ?? $input['scentProfile'] ?? $input['scent_profile_json'] ?? null;
     if (is_string($scentProfileData)) {
         $scentProfileJson = $scentProfileData;
     } elseif (is_array($scentProfileData) || is_object($scentProfileData)) {
-        $scentProfileJson = json_encode($scentProfileData);
+        $scentProfileJson = json_encode(decodeRecursive($scentProfileData), JSON_UNESCAPED_UNICODE);
     } else {
         $scentProfileJson = json_encode(new \stdClass());
     }
@@ -111,7 +111,10 @@ if ($method === 'GET') {
     $inventoryQty = (int)($input['inventory_qty'] ?? $input['inventoryQty'] ?? 100);
     $isFeatured = !empty($input['is_featured']) ? 1 : 0;
     $isNewArrival = !empty($input['is_new_arrival']) ? 1 : 0;
-    $isBookable = (!empty($input['is_bookable']) || !empty($input['isBookable'])) ? 1 : 0;
+    $rawIsBookable = array_key_exists('is_bookable', $input)
+        ? $input['is_bookable']
+        : ($input['isBookable'] ?? false);
+    $isBookable = (!empty($rawIsBookable) && $rawIsBookable !== 'false' && $rawIsBookable !== '0') ? 1 : 0;
 
     if (empty($name)) {
         jsonError('Product name is required', 400);
@@ -188,11 +191,11 @@ if ($method === 'GET') {
     $shortDescription = sanitizeString($input['short_description'] ?? $input['shortDescription'] ?? '');
     $description = sanitizeString($input['description'] ?? '');
     $image = sanitizeString($input['image'] ?? '');
-    $notes = is_array($input['notes'] ?? null) ? json_encode($input['notes']) : json_encode([]);
-    $topNotes = is_array($input['top_notes'] ?? $input['topNotes'] ?? null) ? json_encode($input['top_notes'] ?? $input['topNotes']) : json_encode([]);
-    $heartNotes = is_array($input['heart_notes'] ?? $input['heartNotes'] ?? null) ? json_encode($input['heart_notes'] ?? $input['heartNotes']) : json_encode([]);
-    $baseNotes = is_array($input['base_notes'] ?? $input['baseNotes'] ?? null) ? json_encode($input['base_notes'] ?? $input['baseNotes']) : json_encode([]);
-    $attributesJson = is_array($input['attributes'] ?? $input['attributes_json'] ?? null) ? json_encode($input['attributes'] ?? $input['attributes_json']) : json_encode([]);
+    $notes = is_array($input['notes'] ?? null) ? json_encode(decodeRecursive($input['notes']), JSON_UNESCAPED_UNICODE) : json_encode([]);
+    $topNotes = is_array($input['top_notes'] ?? $input['topNotes'] ?? null) ? json_encode(decodeRecursive($input['top_notes'] ?? $input['topNotes']), JSON_UNESCAPED_UNICODE) : json_encode([]);
+    $heartNotes = is_array($input['heart_notes'] ?? $input['heartNotes'] ?? null) ? json_encode(decodeRecursive($input['heart_notes'] ?? $input['heartNotes']), JSON_UNESCAPED_UNICODE) : json_encode([]);
+    $baseNotes = is_array($input['base_notes'] ?? $input['baseNotes'] ?? null) ? json_encode(decodeRecursive($input['base_notes'] ?? $input['baseNotes']), JSON_UNESCAPED_UNICODE) : json_encode([]);
+    $attributesJson = is_array($input['attributes'] ?? $input['attributes_json'] ?? null) ? json_encode(decodeRecursive($input['attributes'] ?? $input['attributes_json']), JSON_UNESCAPED_UNICODE) : json_encode([]);
 
     // Check if scent_profile is explicitly passed in input
     $hasScentProfileInInput = array_key_exists('scent_profile', $input) || array_key_exists('scentProfile', $input) || array_key_exists('scent_profile_json', $input);
@@ -200,7 +203,7 @@ if ($method === 'GET') {
     if (is_string($scentProfileData)) {
         $scentProfileJson = $scentProfileData;
     } elseif (is_array($scentProfileData) || is_object($scentProfileData)) {
-        $scentProfileJson = json_encode($scentProfileData);
+        $scentProfileJson = json_encode(decodeRecursive($scentProfileData), JSON_UNESCAPED_UNICODE);
     } else {
         $scentProfileJson = null;
     }
@@ -209,7 +212,10 @@ if ($method === 'GET') {
     $inventoryQty = (int)($input['inventory_qty'] ?? $input['inventoryQty'] ?? 100);
     $isFeatured = !empty($input['is_featured']) ? 1 : 0;
     $isNewArrival = !empty($input['is_new_arrival']) ? 1 : 0;
-    $isBookable = (!empty($input['is_bookable']) || !empty($input['isBookable'])) ? 1 : 0;
+    $rawIsBookable = array_key_exists('is_bookable', $input)
+        ? $input['is_bookable']
+        : ($input['isBookable'] ?? false);
+    $isBookable = (!empty($rawIsBookable) && $rawIsBookable !== 'false' && $rawIsBookable !== '0') ? 1 : 0;
 
     try {
         $db->beginTransaction();

@@ -13,6 +13,7 @@ import {
 import { CartItem, FragranceProduct, OrderQuoteResponse } from '../types';
 import { fetchOrderQuote } from '../services/api';
 import {
+  decodeDisplayText,
   getItemMaxStock,
   getShippingConfig,
 } from '../utils/checkout';
@@ -297,7 +298,7 @@ export const ShoppingBagPage: React.FC<ShoppingBagPageProps> = ({
                         {!imgFailed && item.product.image ? (
                           <img
                             src={item.product.image}
-                            alt={item.product.name}
+                            alt={decodeDisplayText(item.product.name)}
                             className="max-h-full max-w-full object-contain"
                             referrerPolicy="no-referrer"
                             onError={() =>
@@ -318,8 +319,8 @@ export const ShoppingBagPage: React.FC<ShoppingBagPageProps> = ({
                           <div className="min-w-0">
                             <div className="flex flex-wrap items-center gap-2">
                               <p className="font-mono text-[10px] tracking-[0.14em] uppercase text-zinc-500 truncate">
-                                {item.product.brand}
-                                {item.product.category ? ` · ${item.product.category}` : ''}
+                                {decodeDisplayText(item.product.brand)}
+                                {item.product.category ? ` · ${decodeDisplayText(item.product.category)}` : ''}
                               </p>
                               {isProductBookable(item.product) && (
                                 <span className="bg-[#E10600] text-white font-mono text-[9px] font-bold uppercase tracking-wider px-2 py-0.5 shrink-0">
@@ -335,11 +336,11 @@ export const ShoppingBagPage: React.FC<ShoppingBagPageProps> = ({
                               }}
                               className="font-display text-xl sm:text-2xl font-bold uppercase text-[#08090B] hover:text-[#E10600] transition-colors block leading-tight mt-0.5 break-words"
                             >
-                              {item.product.name}
+                              {decodeDisplayText(item.product.name)}
                             </a>
                             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-1.5 text-xs text-zinc-600 font-mono">
                               <span>
-                                Variant: <strong className="text-[#08090B]">{item.selectedSize}</strong>
+                                Variant: <strong className="text-[#08090B]">{decodeDisplayText(item.selectedSize)}</strong>
                               </span>
                               <span aria-hidden="true">·</span>
                               <span className="tabular-nums">
@@ -361,7 +362,7 @@ export const ShoppingBagPage: React.FC<ShoppingBagPageProps> = ({
                             onClick={() =>
                               onRemoveItem(item.product.id, item.selectedSize)
                             }
-                            aria-label={`Remove ${item.product.name}`}
+                            aria-label={`Remove ${decodeDisplayText(item.product.name)}`}
                             className="inline-flex items-center gap-1.5 text-xs font-mono uppercase tracking-wider text-zinc-500 hover:text-[#E10600] transition-colors py-1 px-2 -mr-2 cursor-pointer shrink-0"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
@@ -375,7 +376,7 @@ export const ShoppingBagPage: React.FC<ShoppingBagPageProps> = ({
                             <div
                               className="inline-flex items-center border border-zinc-300 bg-[#F4F2EE]"
                               role="group"
-                              aria-label={`Quantity for ${item.product.name}`}
+                              aria-label={`Quantity for ${decodeDisplayText(item.product.name)}`}
                             >
                               <button
                                 type="button"

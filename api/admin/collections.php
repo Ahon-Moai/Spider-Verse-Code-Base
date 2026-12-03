@@ -103,14 +103,36 @@ if ($method === 'GET') {
     try {
         $db->beginTransaction();
 
-        $db->exec("UPDATE collections SET title = " . $db->quote($title) . ", slug = " . $db->quote($slug) . ", description = " . $db->quote($description) . ($image ? ", image = " . $db->quote($image) : "") . ", rule_type = " . $db->quote($ruleType) . ", rule_value = " . $db->quote($ruleValue) . ", display_order = $displayOrder, is_enabled = $isEnabled WHERE id = " . $db->quote($id));
+        $setFields = [
+            "title = ?",
+            "slug = ?",
+            "description = ?",
+        ];
+        $updateParams = [$title, $slug, $description];
+        if ($image !== '') {
+            $setFields[] = "image = ?";
+            $updateParams[] = $image;
+        }
+        $setFields[] = "rule_type = ?";
+        $updateParams[] = $ruleType;
+        $setFields[] = "rule_value = ?";
+        $updateParams[] = $ruleValue;
+        $setFields[] = "display_order = ?";
+        $updateParams[] = $displayOrder;
+        $setFields[] = "is_enabled = ?";
+        $updateParams[] = $isEnabled;
+        $updateParams[] = $id;
+
+        $upStmt = $db->prepare("UPDATE collections SET " . implode(", ", $setFields) . " WHERE id = ?");
+        $upStmt->execute($updateParams);
 
         if (is_array($mappedProductIds)) {
-            $db->exec("DELETE FROM collection_products WHERE collection_id = " . $db->quote($id));
+            $delMapStmt = $db->prepare("DELETE FROM collection_products WHERE collection_id = ?");
+            $delMapStmt->execute([$id]);
             $mapStmt = $db->prepare("INSERT INTO collection_products (collection_id, product_id) VALUES (?, ?)");
             foreach ($mappedProductIds as $pId) {
-                if (!empty(trim($pId))) {
-                    $mapStmt->execute([$id, trim($pId)]);
+                if (!empty(trim((string)$pId))) {
+                    $mapStmt->execute([$id, trim((string)$pId)]);
                 }
             }
         }
@@ -129,8 +151,10 @@ if ($method === 'GET') {
         jsonError('Collection ID required', 400);
     }
 
-    $db->exec("DELETE FROM collection_products WHERE collection_id = " . $db->quote($id));
-    $db->exec("DELETE FROM collections WHERE id = " . $db->quote($id));
+    $delMapStmt = $db->prepare("DELETE FROM collection_products WHERE collection_id = ?");
+    $delMapStmt->execute([$id]);
+    $delColStmt = $db->prepare("DELETE FROM collections WHERE id = ?");
+    $delColStmt->execute([$id]);
 
     jsonResponse(null, 200, 'Collection deleted');
 } else {

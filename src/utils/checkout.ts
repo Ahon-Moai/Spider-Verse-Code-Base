@@ -79,16 +79,46 @@ export function formatPaymentLabel(
 export function decodeDisplayText(value?: string | null): string {
   if (!value) return '';
   let text = String(value);
-  for (let i = 0; i < 3; i += 1) {
+  if (text.startsWith('data:')) return text;
+
+  for (let i = 0; i < 4; i += 1) {
     const next = text
+      .replace(/%26amp;/gi, '&')
       .replace(/&amp;/gi, '&')
       .replace(/&quot;/gi, '"')
       .replace(/&#0*39;|&apos;/gi, "'")
       .replace(/&lt;/gi, '<')
-      .replace(/&gt;/gi, '>');
+      .replace(/&gt;/gi, '>')
+      .replace(/&nbsp;/gi, ' ')
+      .replace(/&#(\d+);/g, (_, dec) => {
+        const code = Number(dec);
+        return Number.isFinite(code) && code > 0 ? String.fromCodePoint(code) : _;
+      })
+      .replace(/&#x([0-9a-f]+);/gi, (_, hex) => {
+        const code = parseInt(hex, 16);
+        return Number.isFinite(code) && code > 0 ? String.fromCodePoint(code) : _;
+      });
     if (next === text) break;
     text = next;
   }
-  return text.trim();
+  return text.replace(/\u00a0/g, ' ').trim();
+}
+
+export function decodeDeepStrings<T>(input: T): T {
+  if (typeof input === 'string') {
+    if (input.startsWith('data:')) return input;
+    return decodeDisplayText(input) as unknown as T;
+  }
+  if (Array.isArray(input)) {
+    return input.map((item) => decodeDeepStrings(item)) as unknown as T;
+  }
+  if (input && typeof input === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(input)) {
+      out[k] = decodeDeepStrings(v);
+    }
+    return out as T;
+  }
+  return input;
 }
 

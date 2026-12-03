@@ -23,6 +23,7 @@ import {
   submitOrder,
 } from '../services/api';
 import {
+  decodeDisplayText,
   DeliveryZone,
   formatZoneLabel,
   getShippingConfig,
@@ -1191,7 +1192,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
                         {item.product.image ? (
                           <img
                             src={item.product.image}
-                            alt={item.product.name}
+                            alt={decodeDisplayText(item.product.name)}
                             className="max-h-full max-w-full object-contain"
                             referrerPolicy="no-referrer"
                           />
@@ -1203,7 +1204,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
                       <div className="flex-1 min-w-0">
                         <div className="flex flex-wrap items-center gap-1.5">
                           <p className="font-display text-base font-bold uppercase text-[#08090B] truncate">
-                            {item.product.name}
+                            {decodeDisplayText(item.product.name)}
                           </p>
                           {isProductBookable(item.product) && (
                             <span className="bg-[#E10600] text-white font-mono text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 shrink-0">
@@ -1212,7 +1213,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
                           )}
                         </div>
                         <p className="font-mono text-[11px] text-zinc-500 mt-0.5 tabular-nums">
-                          {item.selectedSize} · Qty {item.quantity} × {currencySymbol}{' '}
+                          {decodeDisplayText(item.selectedSize)} · Qty {item.quantity} × {currencySymbol}{' '}
                           {unitPrice.toLocaleString()}
                         </p>
                       </div>
@@ -1423,9 +1424,9 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
         bookingContext={
           (paymentMode === 'booking' || paymentMode === 'full_payment') && items.length === 1
             ? {
-                productName: items[0].product.name,
-                brand: items[0].product.brand,
-                variantSize: items[0].selectedSize,
+                productName: decodeDisplayText(items[0].product.name),
+                brand: decodeDisplayText(items[0].product.brand),
+                variantSize: decodeDisplayText(items[0].selectedSize),
                 unitPrice: quote?.items?.[0]?.unit_price ?? items[0].price,
                 quantity: items[0].quantity,
               }

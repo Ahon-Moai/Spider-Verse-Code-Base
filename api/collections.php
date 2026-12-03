@@ -37,7 +37,7 @@ if ($slug || $id) {
                 'id' => 'col-all',
                 'title' => 'All Products',
                 'slug' => 'all',
-                'description' => 'Explore our complete catalogue of Formula 1 diecast toy cars and RC race models.',
+                'description' => 'Explore our complete catalogue of SPIDER VERSE products and exclusive editions.',
                 'image' => '/src/assets/images/hero_pure_portions_arrina_1791911761493.jpg',
                 'rule_type' => 'all',
                 'rule_value' => ''

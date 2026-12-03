@@ -44,6 +44,7 @@ interface Product {
   is_featured: boolean;
   is_new_arrival: boolean;
   is_bookable?: boolean;
+  isBookable?: boolean;
   short_description?: string;
   description?: string;
   variants?: ProductVariant[];
@@ -200,11 +201,13 @@ export const ProductManager: React.FC<ProductManagerProps> = ({ csrfToken }) => 
 
   const handleOpenEdit = (p: Product) => {
     const sp = p.scent_profile || p.scentProfile || {};
+    const bookableFlag = isFlagEnabled(p.is_bookable) || isFlagEnabled(p.isBookable);
     setEditingProduct({
       ...p,
       is_featured: isFlagEnabled(p.is_featured),
       is_new_arrival: isFlagEnabled(p.is_new_arrival),
-      is_bookable: isFlagEnabled(p.is_bookable),
+      is_bookable: bookableFlag,
+      isBookable: bookableFlag,
       description: p.description || sp.scentDescription || '',
       additional_images: Array.isArray(p.additional_images)
         ? p.additional_images
@@ -244,6 +247,7 @@ export const ProductManager: React.FC<ProductManagerProps> = ({ csrfToken }) => 
             ''
         };
 
+    const bookableFlag = isFlagEnabled(editingProduct.is_bookable);
     const payload = {
       ...editingProduct,
       brand: editingProduct.brand || '',
@@ -258,7 +262,8 @@ export const ProductManager: React.FC<ProductManagerProps> = ({ csrfToken }) => 
       heart_notes: isNew ? [] : editingProduct.heart_notes || [],
       base_notes: isNew ? [] : editingProduct.base_notes || [],
       attributes: isNew ? [] : editingProduct.attributes || [],
-      is_bookable: isFlagEnabled(editingProduct.is_bookable),
+      is_bookable: bookableFlag,
+      isBookable: bookableFlag,
       scent_profile: cleanProfile,
       scentProfile: cleanProfile
     };
@@ -787,7 +792,8 @@ export const ProductManager: React.FC<ProductManagerProps> = ({ csrfToken }) => 
                         onChange={(e) =>
                           setEditingProduct({
                             ...editingProduct,
-                            is_bookable: e.target.checked
+                            is_bookable: e.target.checked,
+                            isBookable: e.target.checked
                           })
                         }
                         className="w-4 h-4 rounded accent-zinc-900 dark:accent-zinc-100"

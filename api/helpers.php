@@ -30,6 +30,47 @@ function sendCorsAndHeaders() {
     }
 }
 
+// Decode HTML entities iteratively without double-encoding
+function decodeHtmlString($val, bool $shouldTrim = false) {
+    if ($val === null) return null;
+    $text = str_replace("\0", '', (string)$val);
+    if (strpos($text, 'data:') === 0) {
+        return $shouldTrim ? trim($text) : $text;
+    }
+
+    for ($i = 0; $i < 4; $i++) {
+        $next = str_ireplace('%26amp;', '&', $text);
+        $next = html_entity_decode($next, ENT_QUOTES | ENT_HTML5, 'UTF-8');
+        if ($next === $text) break;
+        $text = $next;
+    }
+
+    $text = str_replace("\xC2\xA0", ' ', $text);
+    return $shouldTrim ? trim($text) : $text;
+}
+
+// Recursively decode HTML entities inside API payloads (skips raw *_json blobs and binary tokens)
+function decodeRecursive($data, ?string $keyName = null) {
+    if (is_string($data)) {
+        if ($keyName !== null && (
+            substr($keyName, -5) === '_json' ||
+            $keyName === 'raw_response' ||
+            $keyName === 'csrf_token'
+        )) {
+            return $data;
+        }
+        return decodeHtmlString($data, false);
+    }
+    if (is_array($data)) {
+        $out = [];
+        foreach ($data as $k => $v) {
+            $out[$k] = decodeRecursive($v, is_string($k) ? $k : null);
+        }
+        return $out;
+    }
+    return $data;
+}
+
 // Send structured JSON response
 function jsonResponse($data = null, int $statusCode = 200, string $message = '') {
     http_response_code($statusCode);
@@ -39,11 +80,11 @@ function jsonResponse($data = null, int $statusCode = 200, string $message = '')
     ];
 
     if ($message !== '') {
-        $response['message'] = $message;
+        $response['message'] = decodeHtmlString($message, false);
     }
 
     if ($data !== null) {
-        $response['data'] = $data;
+        $response['data'] = decodeRecursive($data);
     }
 
     echo json_encode($response, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
@@ -56,10 +97,10 @@ function jsonError(string $message, int $statusCode = 400, $errors = null) {
     $response = [
         'success' => false,
         'status' => $statusCode,
-        'error' => $message
+        'error' => decodeHtmlString($message, false)
     ];
     if ($errors !== null) {
-        $response['errors'] = $errors;
+        $response['errors'] = decodeRecursive($errors);
     }
     echo json_encode($response, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
     exit;
@@ -112,10 +153,10 @@ function requireAdminAuth() {
     return $_SESSION['admin_user'];
 }
 
-// Sanitize string
+// Sanitize string (strip null bytes, decode accidental HTML entities, trim — SQL is parameterized)
 function sanitizeString($val) {
     if (is_null($val)) return null;
-    return htmlspecialchars(trim((string)$val), ENT_QUOTES, 'UTF-8');
+    return decodeHtmlString($val, true);
 }
 
 // Slugify string

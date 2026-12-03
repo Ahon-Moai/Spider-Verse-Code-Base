@@ -10,6 +10,7 @@ import {
 import { CompletedOrderData } from '../types';
 import { fetchOrderByNumber } from '../services/api';
 import {
+  decodeDisplayText,
   formatZoneLabel,
   getShippingConfig,
 } from '../utils/checkout';
@@ -292,7 +293,7 @@ export const OrderConfirmationPage: React.FC<OrderConfirmationPageProps> = ({
                 </p>
                 {order.payment_rejection_reason && (
                   <p className="text-xs text-zinc-800">
-                    Reason: {order.payment_rejection_reason}
+                    Reason: {decodeDisplayText(order.payment_rejection_reason)}
                   </p>
                 )}
               </div>
@@ -449,7 +450,7 @@ export const OrderConfirmationPage: React.FC<OrderConfirmationPageProps> = ({
                   Customer Information
                 </span>
                 <p className="font-semibold text-sm text-[#08090B]">
-                  {order.customer_name}
+                  {decodeDisplayText(order.customer_name)}
                 </p>
                 {order.customer_phone && (
                   <p className="font-mono text-zinc-700 tabular-nums">{order.customer_phone}</p>
@@ -472,7 +473,7 @@ export const OrderConfirmationPage: React.FC<OrderConfirmationPageProps> = ({
                 )}
                 {order.shipping_address && (
                   <p className="text-zinc-700 leading-relaxed">
-                    {order.shipping_address}
+                    {decodeDisplayText(order.shipping_address)}
                   </p>
                 )}
               </div>
@@ -492,10 +493,10 @@ export const OrderConfirmationPage: React.FC<OrderConfirmationPageProps> = ({
                     >
                       <div className="min-w-0">
                         <p className="font-semibold text-[#08090B] truncate">
-                          {item.product_name}
+                          {decodeDisplayText(item.product_name)}
                         </p>
                         <p className="font-mono text-[11px] text-zinc-500 tabular-nums">
-                          {item.selected_size} · Qty {item.quantity} × {currencySymbol}{' '}
+                          {decodeDisplayText(item.selected_size)} · Qty {item.quantity} × {currencySymbol}{' '}
                           {Number(item.unit_price).toLocaleString()}
                         </p>
                       </div>

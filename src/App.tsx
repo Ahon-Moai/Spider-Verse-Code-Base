@@ -31,7 +31,7 @@ import {
   fetchStoreSettings,
   getErrorMessage,
 } from './services/api';
-import { getItemMaxStock } from './utils/checkout';
+import { decodeDeepStrings, decodeDisplayText, getItemMaxStock } from './utils/checkout';
 import {
   trackAddToCart,
   trackPageView,
@@ -61,16 +61,18 @@ function loadInitialCart(): CartItem[] {
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
-    return parsed.filter(
-      (item) =>
-        item &&
-        item.product &&
-        typeof item.product.id === 'string' &&
-        typeof item.selectedSize === 'string' &&
-        typeof item.price === 'number' &&
-        typeof item.quantity === 'number' &&
-        item.quantity > 0
-    );
+    return parsed
+      .filter(
+        (item) =>
+          item &&
+          item.product &&
+          typeof item.product.id === 'string' &&
+          typeof item.selectedSize === 'string' &&
+          typeof item.price === 'number' &&
+          typeof item.quantity === 'number' &&
+          item.quantity > 0
+      )
+      .map((item) => decodeDeepStrings(item));
   } catch {
     return [];
   }
@@ -250,6 +252,9 @@ export default function App() {
 
   useEffect(() => {
     if (viewMode === 'admin' || route.path === 'admin') return;
+    if (route.path === 'home') {
+      document.title = 'SPIDER VERSE';
+    }
     const pathname = window.location.pathname.replace(/\/+$/, '') || '/';
     const routeKey = `${pathname}${window.location.search}`;
     trackPageView(routeKey);
@@ -335,7 +340,8 @@ export default function App() {
   }, []);
 
   const showToast = (msg: any) => {
-    setToastMessage(typeof msg === 'string' ? msg : getErrorMessage(msg, 'Notification'));
+    const raw = typeof msg === 'string' ? msg : getErrorMessage(msg, 'Notification');
+    setToastMessage(decodeDisplayText(raw));
     setTimeout(() => {
       setToastMessage(null);
     }, 3200);
@@ -397,9 +403,11 @@ export default function App() {
     }
 
     if (reachedCap && maxStock !== null) {
-      showToast(`Maximum available stock (${maxStock}) reached for ${product.name}`);
+      showToast(`Maximum available stock (${maxStock}) reached for ${decodeDisplayText(product.name)}`);
     } else {
-      showToast(`Added ${size} ${product.brand} — ${product.name} to bag`);
+      showToast(
+        `Added ${decodeDisplayText(size)} ${decodeDisplayText(product.brand)} — ${decodeDisplayText(product.name)} to bag`
+      );
     }
   };
 

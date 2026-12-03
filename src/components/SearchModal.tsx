@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Search, X, ArrowRight } from 'lucide-react';
 import { FragranceProduct } from '../types';
 import { isProductBookable } from '../utils/advancePayment';
+import { decodeDisplayText } from '../utils/checkout';
 
 interface SearchModalProps {
   isOpen: boolean;
@@ -39,15 +40,16 @@ export const SearchModal: React.FC<SearchModalProps> = ({
 
   if (!isOpen) return null;
 
+  const normalizedQuery = query.trim().toLowerCase();
   const filtered =
-    query.trim() === ''
+    normalizedQuery === ''
       ? []
       : products.filter(
           (p) =>
-            p.name.toLowerCase().includes(query.toLowerCase()) ||
-            p.brand.toLowerCase().includes(query.toLowerCase()) ||
-            p.category.toLowerCase().includes(query.toLowerCase()) ||
-            p.notes?.some((n) => n.toLowerCase().includes(query.toLowerCase()))
+            decodeDisplayText(p.name).toLowerCase().includes(normalizedQuery) ||
+            decodeDisplayText(p.brand).toLowerCase().includes(normalizedQuery) ||
+            decodeDisplayText(p.category).toLowerCase().includes(normalizedQuery) ||
+            p.notes?.some((n) => decodeDisplayText(n).toLowerCase().includes(normalizedQuery))
         );
 
   const featuredShowcase = products.slice(0, 4);
@@ -144,7 +146,7 @@ export const SearchModal: React.FC<SearchModalProps> = ({
                       <div className="w-14 h-14 bg-white p-1.5 flex items-center justify-center shrink-0">
                         <img
                           src={item.image}
-                          alt={item.name}
+                          alt={decodeDisplayText(item.name)}
                           className="max-h-full max-w-full object-contain group-hover:scale-105 transition-transform duration-300"
                           referrerPolicy="no-referrer"
                         />
@@ -152,7 +154,7 @@ export const SearchModal: React.FC<SearchModalProps> = ({
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center justify-between gap-2">
                           <span className="text-[10px] font-mono tracking-[0.14em] text-[#9CA3AF] uppercase block truncate">
-                            {item.brand}
+                            {decodeDisplayText(item.brand)}
                           </span>
                           {isProductBookable(item) && (
                             <span className="text-[9px] font-mono uppercase bg-[#E10600] text-white px-1.5 py-0.5 shrink-0">
@@ -161,7 +163,7 @@ export const SearchModal: React.FC<SearchModalProps> = ({
                           )}
                         </div>
                         <h5 className="font-display text-base font-bold uppercase text-white truncate group-hover:text-[#E10600] transition-colors">
-                          {item.name}
+                          {decodeDisplayText(item.name)}
                         </h5>
                         <p className="text-xs font-mono text-[#C4C9D4] mt-0.5 tabular-nums">
                           ৳ {item.startingPrice}
@@ -213,7 +215,7 @@ export const SearchModal: React.FC<SearchModalProps> = ({
                       <div className="w-12 h-12 bg-white p-1 flex items-center justify-center shrink-0">
                         <img
                           src={item.image}
-                          alt={item.name}
+                          alt={decodeDisplayText(item.name)}
                           className="max-h-full max-w-full object-contain"
                           referrerPolicy="no-referrer"
                         />
@@ -221,7 +223,7 @@ export const SearchModal: React.FC<SearchModalProps> = ({
                       <div className="min-w-0">
                         <div className="flex items-center gap-2">
                           <span className="text-[10px] font-mono tracking-[0.14em] text-[#9CA3AF] uppercase block">
-                            {item.brand}
+                            {decodeDisplayText(item.brand)}
                           </span>
                           {isProductBookable(item) && (
                             <span className="text-[9px] font-mono uppercase bg-[#E10600] text-white px-1.5 py-0.5">
@@ -230,10 +232,10 @@ export const SearchModal: React.FC<SearchModalProps> = ({
                           )}
                         </div>
                         <h4 className="font-display text-base font-bold uppercase text-white truncate group-hover:text-[#E10600] transition-colors">
-                          {item.name}
+                          {decodeDisplayText(item.name)}
                         </h4>
                         <p className="text-[11px] font-mono text-[#9CA3AF] mt-0.5 tabular-nums">
-                          {item.category} · <span className="text-white font-semibold">৳ {item.startingPrice}</span>
+                          {decodeDisplayText(item.category)} · <span className="text-white font-semibold">৳ {item.startingPrice}</span>
                         </p>
                       </div>
                     </div>

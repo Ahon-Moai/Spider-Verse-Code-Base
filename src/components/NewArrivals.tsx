@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { ShoppingBag, ChevronDown, ArrowRight } from 'lucide-react';
-import { FragranceProduct, DecantSize } from '../types';
+import { FragranceProduct } from '../types';
 import {
   BOOKING_ADVANCE_PERCENTAGE,
   computeBookingAdvanceSplit,
@@ -27,22 +27,15 @@ const NewArrivalProductCard: React.FC<{
   onSelectProduct: (product: FragranceProduct) => void;
   onAddToCart: (product: FragranceProduct, size: string, price: number) => void;
 }> = ({ product, onSelectProduct, onAddToCart }) => {
-  const defaultSize = product.sizes?.[0] || { size: 'Standard', price: product.startingPrice };
-  const [selectedSize, setSelectedSize] = useState<DecantSize>(defaultSize);
+  const selectedSize = product.sizes?.[0] || { size: 'Standard', price: product.startingPrice };
   const bookable = isProductBookable(product);
-  const hasMultipleVariants = (product.sizes?.length || 0) > 1;
   const bookingSplit = bookable
     ? computeBookingAdvanceSplit(selectedSize.price, BOOKING_ADVANCE_PERCENTAGE)
     : null;
 
   const displayName = decodeDisplayText(product.name);
   const displayBrand = decodeDisplayText(product.brand);
-  const displayVariant = decodeDisplayText(selectedSize.size);
   const displayCategory = decodeDisplayText(product.category);
-  const showDistinctVariantLine =
-    !hasMultipleVariants &&
-    Boolean(displayVariant) &&
-    displayVariant.toLowerCase() !== displayName.toLowerCase();
 
   return (
     <div
@@ -72,57 +65,19 @@ const NewArrivalProductCard: React.FC<{
         </div>
 
         {/* Clean Unboxed Metadata & Title */}
-        <div className="p-3 sm:p-4 pb-2 sm:pb-2.5 space-y-1.5 flex-1 flex flex-col justify-between">
-          <div className="space-y-1">
-            <div className="flex items-center justify-between gap-2 text-[10px] font-mono tracking-[0.12em] sm:tracking-[0.14em] text-zinc-500 uppercase">
-              <span className="truncate">{displayBrand}</span>
-              {(product.gender || displayCategory) && (
-                <span className="shrink-0 text-zinc-400 truncate max-w-[48%]">
-                  {product.gender ? formatDivisionLabel(product.gender) : displayCategory}
-                </span>
-              )}
-            </div>
-
-            <h3 className="font-display text-base sm:text-xl font-bold uppercase tracking-wide text-[#08090B] group-hover:text-[#E10600] transition-colors line-clamp-2 leading-tight">
-              {displayName}
-            </h3>
+        <div className="p-3 sm:p-4 pb-2.5 sm:pb-3 space-y-1 flex-1 flex flex-col justify-start">
+          <div className="flex items-center justify-between gap-2 text-[10px] font-mono tracking-[0.12em] sm:tracking-[0.14em] text-zinc-500 uppercase">
+            <span className="truncate">{displayBrand}</span>
+            {(product.gender || displayCategory) && (
+              <span className="shrink-0 text-zinc-400 truncate max-w-[48%]">
+                {product.gender ? formatDivisionLabel(product.gender) : displayCategory}
+              </span>
+            )}
           </div>
 
-          {hasMultipleVariants ? (
-            <div
-              className="flex flex-wrap gap-1 pt-1"
-              onClick={(e) => e.stopPropagation()}
-            >
-              {product.sizes.slice(0, 4).map((sz, idx) => {
-                const isActive = sz.size === selectedSize.size;
-                return (
-                  <button
-                    key={sz.size || idx}
-                    type="button"
-                    onClick={() => setSelectedSize(sz)}
-                    className={`px-2 py-0.5 font-mono text-[10px] uppercase tracking-wider border transition-colors cursor-pointer max-w-full truncate ${
-                      isActive
-                        ? 'bg-[#08090B] text-white border-[#08090B] font-semibold'
-                        : 'bg-[#F4F2EE] text-[#08090B] border-zinc-300 hover:border-[#08090B]'
-                    }`}
-                  >
-                    {decodeDisplayText(sz.size)}
-                  </button>
-                );
-              })}
-              {product.sizes.length > 4 && (
-                <span className="font-mono text-[10px] text-zinc-400 self-center pl-0.5">
-                  +{product.sizes.length - 4}
-                </span>
-              )}
-            </div>
-          ) : (
-            <p className="font-mono text-[10px] sm:text-[11px] text-zinc-500 truncate pt-0.5">
-              {showDistinctVariantLine
-                ? displayVariant
-                : displayCategory || 'Collector Edition'}
-            </p>
-          )}
+          <h3 className="font-display text-base sm:text-xl font-bold uppercase tracking-wide text-[#08090B] group-hover:text-[#E10600] transition-colors line-clamp-2 leading-tight">
+            {displayName}
+          </h3>
         </div>
       </div>
 
@@ -136,13 +91,9 @@ const NewArrivalProductCard: React.FC<{
             ৳ {selectedSize.price.toLocaleString()}
           </span>
 
-          {bookable && bookingSplit ? (
+          {bookable && bookingSplit && (
             <span className="font-mono text-[10px] font-semibold text-[#E10600] truncate">
               {BOOKING_ADVANCE_PERCENTAGE}% Adv · ৳{bookingSplit.advanceAmount.toLocaleString()}
-            </span>
-          ) : (
-            <span className="font-mono text-[10px] text-zinc-500 uppercase tracking-wider truncate">
-              {hasMultipleVariants ? displayVariant : 'Ready to Ship'}
             </span>
           )}
         </div>

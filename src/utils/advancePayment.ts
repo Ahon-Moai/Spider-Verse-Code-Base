@@ -14,7 +14,7 @@ export const MFS_METHODS: Record<'bkash' | 'nagad', MobileFinancialServiceConfig
     id: 'bkash',
     label: 'bKash',
     paymentType: 'Send Money',
-    recipientNumber: '0189163720',
+    recipientNumber: '01891638720',
     accentColor: '#E2136E',
     badgeBg: 'bg-[#E2136E]',
   },

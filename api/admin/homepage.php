@@ -101,7 +101,7 @@ if ($method === 'GET') {
         $subtitle = sanitizeString($input['subtitle'] ?? '');
         $isEnabled = isset($input['is_enabled']) ? ($input['is_enabled'] ? 1 : 0) : 1;
         $displayOrder = (int)($input['display_order'] ?? 0);
-        $content = is_array($input['content'] ?? null) ? json_encode($input['content']) : json_encode([]);
+        $content = is_array($input['content'] ?? null) ? json_encode(decodeRecursive($input['content']), JSON_UNESCAPED_UNICODE) : json_encode([]);
 
         if ($isSqlite) {
             $stmt = $db->prepare("INSERT INTO homepage_sections (section_key, title, subtitle, content_json, display_order, is_enabled) VALUES (:key, :title, :subtitle, :json, :order, :enabled) ON CONFLICT(section_key) DO UPDATE SET title=excluded.title, subtitle=excluded.subtitle, content_json=excluded.content_json, is_enabled=excluded.is_enabled, display_order=excluded.display_order");
