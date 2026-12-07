@@ -390,9 +390,6 @@ $formattedList = array_map(function($p) use ($variantsByProduct, $imagesByProduc
     $sizeChartImage = sanitizeString($p['size_chart_image'] ?? '') ?: '';
 
     $sizes = $variantsByProduct[$p['id']] ?? [];
-    if (empty($sizes)) {
-        $sizes = [['size' => '5ml', 'price' => (float)$p['starting_price'], 'stock_qty' => (int)$p['inventory_qty']]];
-    }
 
     $additionalImages = $imagesByProduct[$p['id']] ?? [];
     $variantImages = array_values(array_filter(array_column($sizes, 'image')));

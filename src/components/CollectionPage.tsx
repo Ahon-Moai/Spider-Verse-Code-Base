@@ -30,6 +30,10 @@ const CollectionProductCard: React.FC<{
   const bookingSplit = bookable
     ? computeBookingAdvanceSplit(selectedSize.price, BOOKING_ADVANCE_PERCENTAGE)
     : null;
+  const hasSelectableOptions =
+    (product.colorOptions || product.color_options || []).length > 0 ||
+    (product.sizeOptions || product.size_options || []).length > 0 ||
+    (product.sizes || []).length > 1;
 
   const displayName = decodeDisplayText(product.name);
   const displayBrand = decodeDisplayText(product.brand);
@@ -91,7 +95,11 @@ const CollectionProductCard: React.FC<{
 
         <button
           type="button"
-          onClick={() => onAddToCart(product, selectedSize.size, selectedSize.price, 1)}
+          onClick={() =>
+            hasSelectableOptions
+              ? onNavigateToProduct(product)
+              : onAddToCart(product, selectedSize.size, selectedSize.price, 1)
+          }
           className={`btn-f1 w-full py-2 sm:py-2.5 font-display text-xs sm:text-sm font-bold uppercase tracking-[0.08em] flex items-center justify-center transition-colors cursor-pointer whitespace-nowrap ${
             bookable
               ? 'bg-[#E10600] hover:bg-[#ff1e18] text-white'
@@ -100,7 +108,15 @@ const CollectionProductCard: React.FC<{
         >
           <span className="btn-f1-inner">
             <ShoppingBag className="w-3.5 h-3.5 shrink-0" />
-            <span>{bookable ? 'Book · Add To Bag' : 'Add To Bag'}</span>
+            <span>
+              {hasSelectableOptions
+                ? bookable
+                  ? 'Book · Options'
+                  : 'Select Options'
+                : bookable
+                ? 'Book · Add To Bag'
+                : 'Add To Bag'}
+            </span>
           </span>
         </button>
       </div>

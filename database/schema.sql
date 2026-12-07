@@ -229,6 +229,7 @@ CREATE TABLE IF NOT EXISTS `reviews` (
   `author` VARCHAR(150) NOT NULL,
   `rating` INT DEFAULT 5,
   `verified` TINYINT(1) DEFAULT 1,
+  `photos_json` TEXT NULL,
   `display_order` INT DEFAULT 0,
   `is_published` TINYINT(1) DEFAULT 1
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

@@ -178,6 +178,8 @@ export interface ReviewItem {
   author: string;
   rating: number;
   verified?: boolean;
+  photos?: string[];
+  display_order?: number;
 }
 
 export interface SocialCard {

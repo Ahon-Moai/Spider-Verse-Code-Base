@@ -54,44 +54,8 @@ export const BRANDS_LIST = [
   { name: 'GT SPIRIT', isNew: false },
 ];
 
-export const REVIEWS_LIST: ReviewItem[] = [
-  {
-    id: 'rev-1',
-    quote: 'The 1:18 alloy finish and Pirelli slicks look unreal on my desk.',
-    content:
-      'Picked up the 1:18 carbon edition and the front wing detail, suspension arms, and crisp sponsor decals exceeded expectations. Arrived foam-cradled with zero wing damage.',
-    author: 'Tahmidur Rahman',
-    rating: 5,
-    verified: true,
-  },
-  {
-    id: 'rev-2',
-    quote: 'Best F1 toy & model shop in the city. Zero compromises.',
-    content:
-      'Ordered a pair of 1:43 display cars in acrylic cases plus a 2.4GHz RC F1 racer for my nephew. The alloy paintwork is flawless and the RC steering responds instantaneously.',
-    author: 'Jubayer Islam Bhuiyan',
-    rating: 5,
-    verified: true,
-  },
-  {
-    id: 'rev-3',
-    quote: 'Incredible range of scales and team liveries.',
-    content:
-      'Everything from pocket 1:64 racers to heavyweight 1:18 diecast builds is authentic and cleanly packed. Customer support helped me pick matching Ferrari and Red Bull display sets.',
-    author: 'Faiyaz Masud',
-    rating: 5,
-    verified: true,
-  },
-  {
-    id: 'rev-4',
-    quote: 'Bulletproof packaging for delicate front wings.',
-    content:
-      'Usually online toy sellers ship models loose, but Spider Verse double-boxed my 1:18 car with corner guards. Straight onto my shelf in mint collector condition.',
-    author: 'Samiul Masuk Dihan',
-    rating: 5,
-    verified: true,
-  },
-];
+// Live reviews come exclusively from the Admin CMS database; no hardcoded fallback reviews
+export const REVIEWS_LIST: ReviewItem[] = [];
 
 export const SOCIAL_CARDS: SocialCard[] = [
   {

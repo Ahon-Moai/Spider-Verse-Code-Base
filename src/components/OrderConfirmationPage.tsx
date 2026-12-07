@@ -496,11 +496,22 @@ export const OrderConfirmationPage: React.FC<OrderConfirmationPageProps> = ({
                           {decodeDisplayText(item.product_name)}
                         </p>
                         <p className="font-mono text-[11px] text-zinc-500 tabular-nums">
-                          {decodeDisplayText(item.selected_size)}
-                          {item.selected_color ? ` · Color: ${decodeDisplayText(item.selected_color)}` : ''}
-                          {item.chosen_size ? ` · Size: ${decodeDisplayText(item.chosen_size)}` : ''}
-                          {' '}· Qty {item.quantity} × {currencySymbol}{' '}
-                          {Number(item.unit_price).toLocaleString()}
+                          {[
+                            item.selected_size &&
+                            (item.selected_size.toLowerCase() !== 'standard' ||
+                              (!item.selected_color && !item.chosen_size))
+                              ? decodeDisplayText(item.selected_size)
+                              : '',
+                            item.selected_color
+                              ? `Color: ${decodeDisplayText(item.selected_color)}`
+                              : '',
+                            item.chosen_size
+                              ? `Size: ${decodeDisplayText(item.chosen_size)}`
+                              : '',
+                            `Qty ${item.quantity} × ${currencySymbol} ${Number(item.unit_price).toLocaleString()}`,
+                          ]
+                            .filter(Boolean)
+                            .join(' · ')}
                         </p>
                       </div>
                       <span className="font-mono font-bold text-[#08090B] tabular-nums shrink-0">

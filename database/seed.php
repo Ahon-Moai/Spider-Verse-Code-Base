@@ -395,46 +395,8 @@ foreach ($brandsList as $b) {
     $stmtBrand->execute([$b[0], $bSlug, $b[1] ? 1 : 0]);
 }
 
-$reviewsList = [
-  [
-    'rev-1',
-    '...and videos. It seemed to be an existing fetched the ...ng more from...',
-    '...and videos. It seemed to be an existing fetched the original blend without any evaporation or adulteration. Ordering more from here next week.',
-    'Tahmidur Rahman',
-    5,
-    1
-  ],
-  [
-    'rev-2',
-    '"Best in business. Absolute class."',
-    'Best in business. Absolute class. Packaging was bulletproof, and the 5ml spray atomizers give the exact same fine mist dispersion as a full retail bottle.',
-    'Jubayer Islam Bhuiyan',
-    5,
-    1
-  ],
-  [
-    'rev-3',
-    'Very wide range of products...',
-    'Very wide range of products, bottle designs, perfume authenticity, customer service, everything is high quality 💯 Top notch. The customer service is also especially excellent, they are very responsive and also answers and provides your needs/enquiries well. 👌',
-    'Faiyaz Masud',
-    5,
-    1
-  ],
-  [
-    'rev-4',
-    'Great packaging, great decants...',
-    'Great packaging, great decants, highly recommend! Even came with protective shrink seals on each glass tube.',
-    'Samiul Masuk Dihan',
-    5,
-    1
-  ]
-];
-
+// Reviews are managed exclusively from Admin Panel -> Homepage CMS -> Reviews (no hardcoded reviews seeded)
 $db->exec("DELETE FROM reviews");
-$stmtRev = $db->prepare("INSERT INTO reviews (id, quote, content, author, rating, verified) VALUES (?, ?, ?, ?, ?, ?)");
-foreach ($reviewsList as $r) {
-    $stmtRev->execute($r);
-}
 
 $faqsList = [
   ['faq-1', 'What is a decant?', 'A decant is a smaller atomizer that contains a portion of perfume from the original bottle. Decanting means transferring perfume from the main bottle into a smaller bottle. It allows you to test luxury scents on skin for several weeks without committing to full retail prices.'],

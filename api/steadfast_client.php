@@ -136,7 +136,9 @@ function buildSteadfastOrderPayload(array $order, array $items = []): array {
         $qty = (int)($it['quantity'] ?? 1);
         if ($name !== '') {
             $meta = [];
-            if ($size !== '') $meta[] = $size;
+            if ($size !== '' && (strcasecmp($size, 'Standard') !== 0 || ($color === '' && $chosenSize === ''))) {
+                $meta[] = $size;
+            }
             if ($color !== '') $meta[] = "Color: {$color}";
             if ($chosenSize !== '') $meta[] = "Size: {$chosenSize}";
             $itemParts[] = (!empty($meta) ? "{$name} (" . implode(' · ', $meta) . ")" : $name) . " x{$qty}";

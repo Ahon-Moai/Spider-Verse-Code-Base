@@ -9,7 +9,13 @@ import {
   RefreshCw,
   ArrowUp,
   ArrowDown,
-  Film
+  Film,
+  Search,
+  X,
+  Star,
+  Upload,
+  Loader2,
+  Image as ImageIcon
 } from 'lucide-react';
 import { getErrorMessage } from '../services/api';
 import { ImageUploader } from './ImageUploader';
@@ -130,35 +136,81 @@ export const HomepageCMS: React.FC<HomepageCMSProps> = ({ csrfToken }) => {
 
   const [showcaseCards, setShowcaseCards] = useState<VideoShowcaseCard[]>([]);
 
-  // Dynamic Custom Sections (4 Sections)
-  const [customSections, setCustomSections] = useState<
-    Record<string, { title: string; subtitle: string; is_enabled: boolean; product_ids: string[] }>
-  >({
+  // Dynamic Custom Sections (New Arrivals + 4 Custom Sections)
+  type CustomProductSectionConfig = {
+    title: string;
+    subtitle: string;
+    is_enabled: boolean;
+    product_ids: string[];
+    cta_text: string;
+    cta_slug: string;
+    initial_count: number;
+    more_button_text: string;
+    see_all_button_text: string;
+  };
+
+  const createDefaultCustomSections = (): Record<string, CustomProductSectionConfig> => ({
+    new_arrivals: {
+      title: 'New Arrivals',
+      subtitle: 'Latest Grid Drops',
+      is_enabled: true,
+      product_ids: [],
+      cta_text: 'View Full Grid',
+      cta_slug: 'all',
+      initial_count: 5,
+      more_button_text: 'Show More Models',
+      see_all_button_text: 'See More Products'
+    },
     custom_section_1: {
       title: '',
       subtitle: '',
       is_enabled: true,
-      product_ids: []
+      product_ids: [],
+      cta_text: '',
+      cta_slug: 'all',
+      initial_count: 4,
+      more_button_text: 'Show More Models',
+      see_all_button_text: 'See More Products'
     },
     custom_section_2: {
       title: '',
       subtitle: '',
       is_enabled: true,
-      product_ids: []
+      product_ids: [],
+      cta_text: '',
+      cta_slug: 'all',
+      initial_count: 4,
+      more_button_text: 'Show More Models',
+      see_all_button_text: 'See More Products'
     },
     custom_section_3: {
       title: '',
       subtitle: '',
       is_enabled: true,
-      product_ids: []
+      product_ids: [],
+      cta_text: '',
+      cta_slug: 'all',
+      initial_count: 4,
+      more_button_text: 'Show More Models',
+      see_all_button_text: 'See More Products'
     },
     custom_section_4: {
       title: '',
       subtitle: '',
       is_enabled: true,
-      product_ids: []
+      product_ids: [],
+      cta_text: '',
+      cta_slug: 'all',
+      initial_count: 4,
+      more_button_text: 'Show More Models',
+      see_all_button_text: 'See More Products'
     }
   });
+
+  const [customSections, setCustomSections] = useState<
+    Record<string, CustomProductSectionConfig>
+  >(createDefaultCustomSections);
+  const [sectionProductSearch, setSectionProductSearch] = useState<Record<string, string>>({});
 
   // Marquee (CMS links with label + category/slug)
   const [marqueeLinks, setMarqueeLinks] = useState<Array<{ label: string; slug: string }>>([]);
@@ -173,7 +225,16 @@ export const HomepageCMS: React.FC<HomepageCMSProps> = ({ csrfToken }) => {
 
   // Reviews
   const [reviews, setReviews] = useState<
-    Array<{ id: string; quote: string; content: string; author: string; rating: number }>
+    Array<{
+      id: string;
+      quote: string;
+      content: string;
+      author: string;
+      rating: number;
+      verified: boolean;
+      display_order: number;
+      photos: string[];
+    }>
   >([]);
   const [editingReview, setEditingReview] = useState<{
     id: string;
@@ -181,7 +242,11 @@ export const HomepageCMS: React.FC<HomepageCMSProps> = ({ csrfToken }) => {
     content: string;
     author: string;
     rating: number;
+    verified: boolean;
+    display_order: number;
+    photos: string[];
   } | null>(null);
+  const [uploadingReviewPhotos, setUploadingReviewPhotos] = useState(false);
 
   // Articles
   const [articles, setArticles] = useState<
@@ -319,29 +384,53 @@ export const HomepageCMS: React.FC<HomepageCMSProps> = ({ csrfToken }) => {
           }
         }
 
-        // Custom Sections
-        const nextCustom: Record<
-          string,
-          { title: string; subtitle: string; is_enabled: boolean; product_ids: string[] }
-        > = {
-          custom_section_1: { title: '', subtitle: '', is_enabled: true, product_ids: [] },
-          custom_section_2: { title: '', subtitle: '', is_enabled: true, product_ids: [] },
-          custom_section_3: { title: '', subtitle: '', is_enabled: true, product_ids: [] },
-          custom_section_4: { title: '', subtitle: '', is_enabled: true, product_ids: [] }
-        };
-        ['custom_section_1', 'custom_section_2', 'custom_section_3', 'custom_section_4'].forEach(
-          (key) => {
-            if (payload.sections?.[key]) {
-              const sec = payload.sections[key];
-              nextCustom[key] = {
-                title: sec.title || '',
-                subtitle: sec.subtitle || '',
-                is_enabled: sec.is_enabled !== undefined ? Boolean(sec.is_enabled) : true,
-                product_ids: Array.isArray(sec.content?.product_ids) ? sec.content.product_ids : []
-              };
-            }
+        // Custom Sections (New Arrivals + Custom Sections 1-4)
+        const nextCustom = createDefaultCustomSections();
+        [
+          'new_arrivals',
+          'custom_section_1',
+          'custom_section_2',
+          'custom_section_3',
+          'custom_section_4'
+        ].forEach((key) => {
+          const def = nextCustom[key];
+          if (payload.sections?.[key]) {
+            const sec = payload.sections[key];
+            const content = sec.content || {};
+            const isEnabledVal =
+              sec.is_enabled !== undefined
+                ? sec.is_enabled === true || sec.is_enabled === 1 || sec.is_enabled === '1'
+                : content.is_enabled !== undefined
+                ? Boolean(content.is_enabled)
+                : true;
+            nextCustom[key] = {
+              title: sec.title !== undefined && sec.title !== null ? String(sec.title) : def.title,
+              subtitle:
+                sec.subtitle !== undefined && sec.subtitle !== null
+                  ? String(sec.subtitle)
+                  : def.subtitle,
+              is_enabled: isEnabledVal,
+              product_ids: Array.isArray(content.product_ids) ? content.product_ids : [],
+              cta_text: content.cta_text !== undefined ? String(content.cta_text) : def.cta_text,
+              cta_slug:
+                content.cta_slug !== undefined && String(content.cta_slug).trim() !== ''
+                  ? String(content.cta_slug)
+                  : def.cta_slug,
+              initial_count:
+                Number(content.initial_count) > 0
+                  ? Number(content.initial_count)
+                  : def.initial_count,
+              more_button_text:
+                content.more_button_text !== undefined
+                  ? String(content.more_button_text)
+                  : def.more_button_text,
+              see_all_button_text:
+                content.see_all_button_text !== undefined
+                  ? String(content.see_all_button_text)
+                  : def.see_all_button_text
+            };
           }
-        );
+        });
         setCustomSections(nextCustom);
 
         // Marquee
@@ -376,7 +465,22 @@ export const HomepageCMS: React.FC<HomepageCMSProps> = ({ csrfToken }) => {
         if (Array.isArray(payload.faqs)) setFaqs(payload.faqs);
 
         // Reviews
-        if (Array.isArray(payload.reviews)) setReviews(payload.reviews);
+        if (Array.isArray(payload.reviews)) {
+          setReviews(
+            payload.reviews.map((r: any) => ({
+              id: String(r.id || ''),
+              quote: String(r.quote || ''),
+              content: String(r.content || ''),
+              author: String(r.author || ''),
+              rating: Math.max(1, Math.min(5, Number(r.rating || 5))),
+              verified: r.verified === undefined ? true : Boolean(r.verified && r.verified !== '0'),
+              display_order: Number(r.display_order || 0),
+              photos: Array.isArray(r.photos)
+                ? r.photos.filter((p: any) => typeof p === 'string' && p.trim() !== '')
+                : []
+            }))
+          );
+        }
 
         // Articles
         if (Array.isArray(payload.articles)) setArticles(payload.articles);
@@ -491,9 +595,45 @@ export const HomepageCMS: React.FC<HomepageCMSProps> = ({ csrfToken }) => {
     setShowcaseCards(next);
   };
 
+  const handleMoveSectionProduct = (
+    secKey: string,
+    productId: string,
+    direction: 'up' | 'down'
+  ) => {
+    setCustomSections((prev) => {
+      const sec = prev[secKey];
+      if (!sec) return prev;
+      const idx = sec.product_ids.indexOf(productId);
+      if (idx === -1) return prev;
+      if (
+        (direction === 'up' && idx === 0) ||
+        (direction === 'down' && idx === sec.product_ids.length - 1)
+      ) {
+        return prev;
+      }
+      const targetIdx = direction === 'up' ? idx - 1 : idx + 1;
+      const nextIds = [...sec.product_ids];
+      const temp = nextIds[idx];
+      nextIds[idx] = nextIds[targetIdx];
+      nextIds[targetIdx] = temp;
+      return {
+        ...prev,
+        [secKey]: { ...sec, product_ids: nextIds }
+      };
+    });
+  };
+
   const handleSaveCustomSection = async (secKey: string) => {
     setSaving(true);
     const secData = customSections[secKey];
+    const displayOrderMap: Record<string, number> = {
+      new_arrivals: 4,
+      custom_section_1: 5,
+      custom_section_2: 6,
+      custom_section_3: 7,
+      custom_section_4: 8
+    };
+    const defaultInitialCount = secKey === 'new_arrivals' ? 5 : 4;
     try {
       const res = await fetch('/api/admin/homepage.php', {
         method: 'PUT',
@@ -508,16 +648,24 @@ export const HomepageCMS: React.FC<HomepageCMSProps> = ({ csrfToken }) => {
           subtitle: secData.subtitle,
           content: {
             is_enabled: secData.is_enabled,
-            product_ids: secData.product_ids
+            product_ids: secData.product_ids,
+            cta_text: secData.cta_text,
+            cta_slug: secData.cta_slug.trim() || 'all',
+            initial_count: Math.max(
+              1,
+              Math.min(30, Number(secData.initial_count) || defaultInitialCount)
+            ),
+            more_button_text: secData.more_button_text,
+            see_all_button_text: secData.see_all_button_text
           },
           is_enabled: secData.is_enabled ? 1 : 0,
-          display_order: 4 + parseInt(secKey.slice(-1) || '1', 10)
+          display_order: displayOrderMap[secKey] ?? 9
         })
       });
 
       const data = await res.json();
       if (data.success) {
-        alert(`Collection "${secData.title}" saved successfully!`);
+        alert(`Section "${secData.title || secKey}" saved successfully!`);
         fetchCMSData();
       } else {
         alert(getErrorMessage(data?.error || data, 'Failed to save collection section'));
@@ -847,15 +995,72 @@ export const HomepageCMS: React.FC<HomepageCMSProps> = ({ csrfToken }) => {
     }
   };
 
+  const handleUploadMultipleReviewPhotos = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files;
+    if (!files || files.length === 0 || !editingReview) return;
+
+    setUploadingReviewPhotos(true);
+    const uploadedUrls: string[] = [];
+    try {
+      for (const file of Array.from(files)) {
+        const formData = new FormData();
+        formData.append('file', file);
+        const res = await fetch('/api/uploads.php', {
+          method: 'POST',
+          headers: { 'X-CSRF-Token': csrfToken },
+          body: formData
+        });
+        const data = await res.json();
+        if (data.success && data.data?.url) {
+          uploadedUrls.push(data.data.url);
+        } else {
+          alert(getErrorMessage(data?.error || data, `Failed to upload ${file.name}`));
+        }
+      }
+      if (uploadedUrls.length > 0) {
+        setEditingReview((prev) =>
+          prev
+            ? {
+                ...prev,
+                photos: [
+                  ...prev.photos.filter((p) => p.trim() !== ''),
+                  ...uploadedUrls
+                ]
+              }
+            : prev
+        );
+      }
+    } catch {
+      alert('Network error uploading review photo(s)');
+    } finally {
+      setUploadingReviewPhotos(false);
+      e.target.value = '';
+    }
+  };
+
   const handleSaveReview = async (revObj: {
     id: string;
     quote: string;
     content: string;
     author: string;
     rating: number;
+    verified: boolean;
+    display_order: number;
+    photos: string[];
   }) => {
+    if (!revObj.author.trim()) {
+      alert('Please enter the customer name.');
+      return;
+    }
+    if (!revObj.content.trim() && !revObj.quote.trim()) {
+      alert('Please enter review text or a quote headline.');
+      return;
+    }
     setSaving(true);
     try {
+      const cleanPhotos = (revObj.photos || [])
+        .map((p) => p.trim())
+        .filter(Boolean);
       const res = await fetch('/api/admin/homepage.php', {
         method: 'POST',
         headers: {
@@ -864,7 +1069,8 @@ export const HomepageCMS: React.FC<HomepageCMSProps> = ({ csrfToken }) => {
         },
         body: JSON.stringify({
           type: 'review',
-          ...revObj
+          ...revObj,
+          photos: cleanPhotos
         })
       });
       const data = await res.json();
@@ -1824,42 +2030,71 @@ export const HomepageCMS: React.FC<HomepageCMSProps> = ({ csrfToken }) => {
         </form>
       )}
 
-      {/* Tab 3: Custom Product Sections Form */}
+      {/* Tab 3: Custom Product Sections Form (New Arrivals + 4 Custom Sections) */}
       {activeTab === 'sections' && (
         <div className="space-y-6">
           <div className="bg-white dark:bg-[#111113] border border-zinc-200/80 dark:border-zinc-800/80 rounded-lg p-5">
             <h3 className="text-sm font-semibold text-zinc-950 dark:text-zinc-100">
-              Custom Dynamic Homepage Sections
+              New Arrivals &amp; Custom Dynamic Homepage Sections
             </h3>
             <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
-              Customize up to 4 dynamic product collection sections on your storefront. Rename titles and select assigned products.
+              Customize the New Arrivals showcase and up to 4 dynamic product sections on your storefront — edit titles, subtitles, button links, visible counts, and assigned products.
             </p>
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
             {[
+              'new_arrivals',
               'custom_section_1',
               'custom_section_2',
               'custom_section_3',
               'custom_section_4'
             ].map((secKey, idx) => {
+              const isNewArrivals = secKey === 'new_arrivals';
               const sec = customSections[secKey] || {
-                title: '',
-                subtitle: '',
+                title: isNewArrivals ? 'New Arrivals' : '',
+                subtitle: isNewArrivals ? 'Latest Grid Drops' : '',
                 is_enabled: true,
-                product_ids: []
+                product_ids: [],
+                cta_text: isNewArrivals ? 'View Full Grid' : '',
+                cta_slug: 'all',
+                initial_count: isNewArrivals ? 5 : 4,
+                more_button_text: 'Show More Models',
+                see_all_button_text: 'See More Products'
               };
+              const searchQuery = (sectionProductSearch[secKey] || '').trim().toLowerCase();
+              const filteredProducts = searchQuery
+                ? availableProducts.filter(
+                    (p) =>
+                      p.name.toLowerCase().includes(searchQuery) ||
+                      p.brand.toLowerCase().includes(searchQuery)
+                  )
+                : availableProducts;
+              const selectedProducts = sec.product_ids
+                .map((id) => availableProducts.find((p) => p.id === id))
+                .filter(Boolean) as Array<{ id: string; name: string; brand: string; image?: string }>;
 
               return (
                 <div
                   key={secKey}
-                  className="bg-white dark:bg-[#111113] border border-zinc-200/80 dark:border-zinc-800/80 rounded-lg p-5 space-y-4 text-xs"
+                  className={`bg-white dark:bg-[#111113] border rounded-lg p-5 space-y-4 text-xs ${
+                    isNewArrivals
+                      ? 'lg:col-span-2 border-zinc-300 dark:border-zinc-700 ring-1 ring-[#E10600]/20'
+                      : 'border-zinc-200/80 dark:border-zinc-800/80'
+                  }`}
                 >
                   <div className="flex items-center justify-between border-b border-zinc-100 dark:border-zinc-800/80 pb-3">
-                    <span className="font-mono text-xs font-semibold text-zinc-900 dark:text-zinc-100">
-                      Section #{idx + 1}{' '}
-                      <span className="text-zinc-400 font-normal">({secKey})</span>
-                    </span>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="font-mono text-xs font-semibold text-zinc-900 dark:text-zinc-100">
+                        {isNewArrivals ? 'New Arrivals Section' : `Section #${idx}`}{' '}
+                        <span className="text-zinc-400 font-normal">({secKey})</span>
+                      </span>
+                      {isNewArrivals && (
+                        <span className="px-1.5 py-0.5 text-[10px] font-mono font-bold uppercase tracking-wider rounded bg-[#E10600]/10 text-[#E10600] border border-[#E10600]/25">
+                          Primary Storefront Grid
+                        </span>
+                      )}
+                    </div>
                     <label className="inline-flex items-center gap-2 cursor-pointer">
                       <span className="text-zinc-500 dark:text-zinc-400 text-[11px] font-medium">
                         Active
@@ -1879,76 +2114,304 @@ export const HomepageCMS: React.FC<HomepageCMSProps> = ({ csrfToken }) => {
                     </label>
                   </div>
 
-                  <div className="space-y-1.5">
-                    <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300">
-                      Section Title
-                    </label>
-                    <input
-                      type="text"
-                      value={sec.title}
-                      onChange={(e) => {
-                        setCustomSections({
-                          ...customSections,
-                          [secKey]: { ...sec, title: e.target.value }
-                        });
-                      }}
-                      className={inputCls}
-                    />
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                    <div className="space-y-1.5">
+                      <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300">
+                        Section Title
+                      </label>
+                      <input
+                        type="text"
+                        value={sec.title}
+                        placeholder={isNewArrivals ? 'New Arrivals' : 'Section title'}
+                        onChange={(e) => {
+                          setCustomSections({
+                            ...customSections,
+                            [secKey]: { ...sec, title: e.target.value }
+                          });
+                        }}
+                        className={inputCls}
+                      />
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300">
+                        Subtitle / Eyebrow
+                      </label>
+                      <input
+                        type="text"
+                        value={sec.subtitle}
+                        placeholder={isNewArrivals ? 'Latest Grid Drops' : 'Subtitle or descriptor'}
+                        onChange={(e) => {
+                          setCustomSections({
+                            ...customSections,
+                            [secKey]: { ...sec, subtitle: e.target.value }
+                          });
+                        }}
+                        className={inputCls}
+                      />
+                    </div>
                   </div>
 
-                  <div className="space-y-1.5">
-                    <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300">
-                      Subtitle / Descriptor
-                    </label>
-                    <input
-                      type="text"
-                      value={sec.subtitle}
-                      onChange={(e) => {
-                        setCustomSections({
-                          ...customSections,
-                          [secKey]: { ...sec, subtitle: e.target.value }
-                        });
-                      }}
-                      className={inputCls}
-                    />
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+                    <div className="space-y-1.5">
+                      <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300">
+                        Header Action Text
+                      </label>
+                      <input
+                        type="text"
+                        value={sec.cta_text}
+                        placeholder={isNewArrivals ? 'View Full Grid' : 'Optional top-right link'}
+                        onChange={(e) => {
+                          setCustomSections({
+                            ...customSections,
+                            [secKey]: { ...sec, cta_text: e.target.value }
+                          });
+                        }}
+                        className={inputCls}
+                      />
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300">
+                        Target Collection
+                      </label>
+                      <select
+                        value={
+                          sec.cta_slug === 'all' ||
+                          availableCategories.some((c) => c.slug === sec.cta_slug)
+                            ? sec.cta_slug
+                            : 'all'
+                        }
+                        onChange={(e) => {
+                          setCustomSections({
+                            ...customSections,
+                            [secKey]: { ...sec, cta_slug: e.target.value }
+                          });
+                        }}
+                        className={`${inputCls} cursor-pointer`}
+                      >
+                        <option value="all">All Products (/collections/all)</option>
+                        {availableCategories.map((cat) => (
+                          <option key={cat.id} value={cat.slug}>
+                            {cat.title} (/collections/{cat.slug})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300">
+                        Initial Cards Shown
+                      </label>
+                      <input
+                        type="number"
+                        min={1}
+                        max={30}
+                        value={sec.initial_count}
+                        onChange={(e) => {
+                          setCustomSections({
+                            ...customSections,
+                            [secKey]: {
+                              ...sec,
+                              initial_count: Math.max(1, Math.min(30, Number(e.target.value) || 1))
+                            }
+                          });
+                        }}
+                        className={`${inputCls} font-mono tabular-nums`}
+                      />
+                    </div>
                   </div>
 
-                  <div className="space-y-1.5">
-                    <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300">
-                      Assigned Products ({sec.product_ids.length} selected)
-                    </label>
-                    <div className="max-h-40 overflow-y-auto bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 rounded-md p-1.5 space-y-1">
-                      {availableProducts.map((p) => {
-                        const isSelected = sec.product_ids.includes(p.id);
-                        return (
-                          <label
-                            key={p.id}
-                            className={`flex items-center justify-between px-2.5 py-1.5 text-xs rounded cursor-pointer transition-colors ${
-                              isSelected
-                                ? 'bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-950 font-medium'
-                                : 'text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-900'
-                            }`}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                    <div className="space-y-1.5">
+                      <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300">
+                        Expand Button Label
+                      </label>
+                      <input
+                        type="text"
+                        value={sec.more_button_text}
+                        placeholder="Show More Models"
+                        onChange={(e) => {
+                          setCustomSections({
+                            ...customSections,
+                            [secKey]: { ...sec, more_button_text: e.target.value }
+                          });
+                        }}
+                        className={inputCls}
+                      />
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300">
+                        Bottom Collection Button Label
+                      </label>
+                      <input
+                        type="text"
+                        value={sec.see_all_button_text}
+                        placeholder="See More Products"
+                        onChange={(e) => {
+                          setCustomSections({
+                            ...customSections,
+                            [secKey]: { ...sec, see_all_button_text: e.target.value }
+                          });
+                        }}
+                        className={inputCls}
+                      />
+                    </div>
+                  </div>
+
+                  {/* Assigned Products + Reorder + Filter */}
+                  <div className="space-y-2.5 pt-1">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300">
+                        Assigned Products ({sec.product_ids.length} selected)
+                      </label>
+                      {sec.product_ids.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setCustomSections({
+                              ...customSections,
+                              [secKey]: { ...sec, product_ids: [] }
+                            })
+                          }
+                          className="text-[11px] text-rose-600 dark:text-rose-400 hover:underline cursor-pointer"
+                        >
+                          Clear Selection
+                        </button>
+                      )}
+                    </div>
+
+                    {isNewArrivals && sec.product_ids.length === 0 && (
+                      <p className="text-[11px] text-zinc-500 dark:text-zinc-400 bg-zinc-50 dark:bg-zinc-900/60 border border-zinc-200/80 dark:border-zinc-800 rounded-md px-3 py-2">
+                        No products manually assigned yet — the storefront automatically displays your latest products. Select products below to hand-pick and order what appears in New Arrivals.
+                      </p>
+                    )}
+
+                    {/* Selected Product Display Order List */}
+                    {selectedProducts.length > 0 && (
+                      <div className="bg-zinc-50/70 dark:bg-zinc-900/40 border border-zinc-200/80 dark:border-zinc-800 rounded-md p-2 space-y-1 max-h-40 overflow-y-auto">
+                        <div className="text-[10px] font-mono uppercase tracking-wider text-zinc-400 px-1 pb-0.5">
+                          Display Order ({selectedProducts.length})
+                        </div>
+                        {selectedProducts.map((sp, spIdx) => (
+                          <div
+                            key={sp.id}
+                            className="flex items-center justify-between gap-2 px-2 py-1 bg-white dark:bg-zinc-950 border border-zinc-200/70 dark:border-zinc-800 rounded text-[11px]"
                           >
-                            <span className="truncate pr-2">
-                              <strong className="font-semibold">{p.brand}</strong> — {p.name}
-                            </span>
-                            <input
-                              type="checkbox"
-                              checked={isSelected}
-                              onChange={(e) => {
-                                const nextIds = e.target.checked
-                                  ? [...sec.product_ids, p.id]
-                                  : sec.product_ids.filter((id) => id !== p.id);
-                                setCustomSections({
-                                  ...customSections,
-                                  [secKey]: { ...sec, product_ids: nextIds }
-                                });
-                              }}
-                              className="accent-zinc-900 dark:accent-zinc-100 cursor-pointer shrink-0"
-                            />
-                          </label>
-                        );
-                      })}
+                            <div className="flex items-center gap-2 min-w-0">
+                              <span className="font-mono text-[10px] text-zinc-400 w-4 shrink-0">
+                                #{spIdx + 1}
+                              </span>
+                              <span className="truncate text-zinc-800 dark:text-zinc-200">
+                                <strong className="font-semibold">{sp.brand}</strong> — {sp.name}
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-1 shrink-0">
+                              <button
+                                type="button"
+                                disabled={spIdx === 0}
+                                onClick={() => handleMoveSectionProduct(secKey, sp.id, 'up')}
+                                className="p-1 rounded border border-zinc-200 dark:border-zinc-800 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 disabled:opacity-30 cursor-pointer"
+                                title="Move Up"
+                              >
+                                <ArrowUp className="w-3 h-3" />
+                              </button>
+                              <button
+                                type="button"
+                                disabled={spIdx === selectedProducts.length - 1}
+                                onClick={() => handleMoveSectionProduct(secKey, sp.id, 'down')}
+                                className="p-1 rounded border border-zinc-200 dark:border-zinc-800 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 disabled:opacity-30 cursor-pointer"
+                                title="Move Down"
+                              >
+                                <ArrowDown className="w-3 h-3" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setCustomSections({
+                                    ...customSections,
+                                    [secKey]: {
+                                      ...sec,
+                                      product_ids: sec.product_ids.filter((id) => id !== sp.id)
+                                    }
+                                  });
+                                }}
+                                className="p-1 rounded text-zinc-400 hover:text-rose-600 dark:hover:text-rose-400 cursor-pointer"
+                                title="Remove from section"
+                              >
+                                <X className="w-3 h-3" />
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    {/* Search Filter Input */}
+                    <div className="relative">
+                      <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <input
+                        type="text"
+                        value={sectionProductSearch[secKey] || ''}
+                        onChange={(e) =>
+                          setSectionProductSearch((prev) => ({
+                            ...prev,
+                            [secKey]: e.target.value
+                          }))
+                        }
+                        placeholder="Search products by brand or name..."
+                        className="w-full h-8 rounded-md bg-white dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 pl-8 pr-3 text-xs text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 focus:outline-none focus:border-zinc-900 dark:focus:border-zinc-400"
+                      />
+                    </div>
+
+                    <div className="max-h-48 overflow-y-auto bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 rounded-md p-1.5 space-y-1">
+                      {filteredProducts.length === 0 ? (
+                        <p className="text-[11px] text-zinc-400 text-center py-4">
+                          No matching products found.
+                        </p>
+                      ) : (
+                        filteredProducts.map((p) => {
+                          const isSelected = sec.product_ids.includes(p.id);
+                          return (
+                            <label
+                              key={p.id}
+                              className={`flex items-center justify-between gap-2 px-2.5 py-1.5 text-xs rounded cursor-pointer transition-colors ${
+                                isSelected
+                                  ? 'bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-950 font-medium'
+                                  : 'text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-900'
+                              }`}
+                            >
+                              <span className="flex items-center gap-2 min-w-0 pr-2">
+                                {p.image && (
+                                  <img
+                                    src={p.image}
+                                    alt={p.name}
+                                    className="w-6 h-6 rounded object-cover shrink-0 bg-white border border-zinc-200/60"
+                                  />
+                                )}
+                                <span className="truncate">
+                                  <strong className="font-semibold">{p.brand}</strong> — {p.name}
+                                </span>
+                              </span>
+                              <input
+                                type="checkbox"
+                                checked={isSelected}
+                                onChange={(e) => {
+                                  const nextIds = e.target.checked
+                                    ? [...sec.product_ids, p.id]
+                                    : sec.product_ids.filter((id) => id !== p.id);
+                                  setCustomSections({
+                                    ...customSections,
+                                    [secKey]: { ...sec, product_ids: nextIds }
+                                  });
+                                }}
+                                className="accent-zinc-900 dark:accent-zinc-100 cursor-pointer shrink-0"
+                              />
+                            </label>
+                          );
+                        })
+                      )}
                     </div>
                   </div>
 
@@ -1960,7 +2423,7 @@ export const HomepageCMS: React.FC<HomepageCMSProps> = ({ csrfToken }) => {
                       className={primaryBtnCls}
                     >
                       <Save className="w-3.5 h-3.5" />
-                      <span>Save Section #{idx + 1}</span>
+                      <span>{isNewArrivals ? 'Save New Arrivals' : `Save Section #${idx}`}</span>
                     </button>
                   </div>
                 </div>
@@ -2146,18 +2609,27 @@ export const HomepageCMS: React.FC<HomepageCMSProps> = ({ csrfToken }) => {
       {/* Tab 5: Reviews Manager */}
       {activeTab === 'reviews' && (
         <div className="bg-white dark:bg-[#111113] border border-zinc-200/80 dark:border-zinc-800/80 rounded-lg p-6 space-y-6 text-xs">
-          <div className="flex items-center justify-between border-b border-zinc-100 dark:border-zinc-800/80 pb-4">
-            <h3 className="text-sm font-semibold text-zinc-950 dark:text-zinc-100">
-              Customer Reviews ({reviews.length})
-            </h3>
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-100 dark:border-zinc-800/80 pb-4">
+            <div>
+              <h3 className="text-sm font-semibold text-zinc-950 dark:text-zinc-100">
+                Customer Reviews ({reviews.length})
+              </h3>
+              <p className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-0.5">
+                Only reviews added here appear on the storefront. Attach customer photos optionally.
+              </p>
+            </div>
             <button
+              type="button"
               onClick={() =>
                 setEditingReview({
                   id: 'rev-' + Date.now(),
                   quote: '',
                   content: '',
                   author: '',
-                  rating: 5
+                  rating: 5,
+                  verified: true,
+                  display_order: reviews.length + 1,
+                  photos: []
                 })
               }
               className={primaryBtnCls}
@@ -2168,16 +2640,27 @@ export const HomepageCMS: React.FC<HomepageCMSProps> = ({ csrfToken }) => {
           </div>
 
           {editingReview && (
-            <div className="bg-zinc-50/70 dark:bg-zinc-900/50 border border-zinc-200 dark:border-zinc-800 p-4 space-y-3 rounded-lg">
-              <h4 className="font-semibold text-zinc-950 dark:text-zinc-100 text-xs">
-                {reviews.some((r) => r.id === editingReview.id)
-                  ? 'Edit Review'
-                  : 'Create New Review'}
-              </h4>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="bg-zinc-50/70 dark:bg-zinc-900/50 border border-zinc-200 dark:border-zinc-800 p-4 sm:p-5 space-y-4 rounded-lg">
+              <div className="flex items-center justify-between">
+                <h4 className="font-semibold text-zinc-950 dark:text-zinc-100 text-xs">
+                  {reviews.some((r) => r.id === editingReview.id)
+                    ? 'Edit Review'
+                    : 'Create New Review'}
+                </h4>
+                <button
+                  type="button"
+                  onClick={() => setEditingReview(null)}
+                  className="text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 p-1 cursor-pointer"
+                  aria-label="Close review editor"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div className="space-y-1">
                   <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300">
-                    Author Name
+                    Author Name *
                   </label>
                   <input
                     type="text"
@@ -2185,39 +2668,74 @@ export const HomepageCMS: React.FC<HomepageCMSProps> = ({ csrfToken }) => {
                     onChange={(e) =>
                       setEditingReview({ ...editingReview, author: e.target.value })
                     }
+                    placeholder="e.g. Tahmidur Rahman"
                     className={inputCls}
                   />
                 </div>
+
                 <div className="space-y-1">
                   <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300">
                     Rating (1–5 Stars)
                   </label>
+                  <div className="flex items-center gap-1 h-9 px-2.5 rounded-md bg-white dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800">
+                    {[1, 2, 3, 4, 5].map((starVal) => (
+                      <button
+                        key={starVal}
+                        type="button"
+                        onClick={() => setEditingReview({ ...editingReview, rating: starVal })}
+                        className="p-0.5 cursor-pointer transition-transform hover:scale-110"
+                        aria-label={`Set rating to ${starVal} stars`}
+                      >
+                        <Star
+                          className={`w-4 h-4 ${
+                            starVal <= editingReview.rating
+                              ? 'fill-amber-400 text-amber-400'
+                              : 'text-zinc-300 dark:text-zinc-700'
+                          }`}
+                        />
+                      </button>
+                    ))}
+                    <span className="ml-auto font-mono text-[11px] text-zinc-500">
+                      {editingReview.rating}/5
+                    </span>
+                  </div>
+                </div>
+
+                <div className="space-y-1">
+                  <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300">
+                    Display Order
+                  </label>
                   <input
                     type="number"
-                    min={1}
-                    max={5}
-                    value={editingReview.rating}
+                    min={0}
+                    value={editingReview.display_order}
                     onChange={(e) =>
-                      setEditingReview({ ...editingReview, rating: Number(e.target.value) })
+                      setEditingReview({
+                        ...editingReview,
+                        display_order: Number(e.target.value || 0)
+                      })
                     }
                     className={`${inputCls} font-mono tabular-nums`}
                   />
                 </div>
               </div>
+
               <div className="space-y-1">
                 <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300">
-                  Quote Headline
+                  Quote Headline (Optional)
                 </label>
                 <input
                   type="text"
                   value={editingReview.quote}
                   onChange={(e) => setEditingReview({ ...editingReview, quote: e.target.value })}
+                  placeholder="Short bold highlight (optional)"
                   className={inputCls}
                 />
               </div>
+
               <div className="space-y-1">
                 <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300">
-                  Full Review Body Text
+                  Full Review Body Text *
                 </label>
                 <textarea
                   value={editingReview.content}
@@ -2225,59 +2743,237 @@ export const HomepageCMS: React.FC<HomepageCMSProps> = ({ csrfToken }) => {
                     setEditingReview({ ...editingReview, content: e.target.value })
                   }
                   rows={3}
+                  placeholder="Write customer feedback..."
                   className="w-full rounded-md bg-white dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 px-3 py-2 text-xs text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-zinc-900"
                 />
               </div>
-              <div className="flex gap-2 justify-end pt-1">
-                <button onClick={() => setEditingReview(null)} className={secondaryBtnCls}>
+
+              <label className="inline-flex items-center gap-2 text-xs text-zinc-700 dark:text-zinc-300 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={editingReview.verified}
+                  onChange={(e) =>
+                    setEditingReview({ ...editingReview, verified: e.target.checked })
+                  }
+                  className="w-4 h-4 rounded accent-zinc-900 dark:accent-zinc-100"
+                />
+                <span>Show &ldquo;Verified Collector&rdquo; badge on storefront</span>
+              </label>
+
+              {/* Review Photos Section */}
+              <div className="pt-3 border-t border-zinc-200/80 dark:border-zinc-800 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <span className="text-xs font-medium text-zinc-800 dark:text-zinc-200 flex items-center gap-1.5">
+                      <ImageIcon className="w-3.5 h-3.5 text-zinc-400" />
+                      <span>Review Photos (Optional)</span>
+                    </span>
+                    <p className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-0.5">
+                      Upload one or more customer photos (JPG, PNG, WEBP) or paste image URLs.
+                    </p>
+                  </div>
+
+                  <div className="flex items-center gap-2 shrink-0">
+                    <label className="inline-flex items-center gap-1.5 h-7 px-2.5 rounded-md bg-zinc-900 hover:bg-zinc-800 dark:bg-zinc-100 dark:hover:bg-white text-white dark:text-zinc-900 text-[11px] font-medium cursor-pointer transition-colors">
+                      {uploadingReviewPhotos ? (
+                        <>
+                          <Loader2 className="w-3 h-3 animate-spin" />
+                          <span>Uploading...</span>
+                        </>
+                      ) : (
+                        <>
+                          <Upload className="w-3 h-3" />
+                          <span>Upload Photo(s)</span>
+                        </>
+                      )}
+                      <input
+                        type="file"
+                        multiple
+                        accept="image/jpeg,image/png,image/webp"
+                        onChange={handleUploadMultipleReviewPhotos}
+                        disabled={uploadingReviewPhotos}
+                        className="hidden"
+                      />
+                    </label>
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setEditingReview({
+                          ...editingReview,
+                          photos: [...(editingReview.photos || []), '']
+                        })
+                      }
+                      className="h-7 px-2.5 rounded-md border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 hover:bg-zinc-50 dark:hover:bg-zinc-800 text-[11px] font-medium text-zinc-700 dark:text-zinc-200 cursor-pointer transition-colors"
+                    >
+                      + Add URL Slot
+                    </button>
+                  </div>
+                </div>
+
+                {(editingReview.photos || []).length > 0 && (
+                  <div className="space-y-2.5">
+                    {(editingReview.photos || []).map((photoUrl, pIdx) => (
+                      <div
+                        key={pIdx}
+                        className="flex items-start gap-2 bg-white dark:bg-zinc-950 p-2.5 rounded-lg border border-zinc-200 dark:border-zinc-800"
+                      >
+                        <div className="flex-1 min-w-0">
+                          <ImageUploader
+                            label={`Photo #${pIdx + 1}`}
+                            value={photoUrl}
+                            onChange={(url) => {
+                              const nextPhotos = [...(editingReview.photos || [])];
+                              nextPhotos[pIdx] = url;
+                              setEditingReview({ ...editingReview, photos: nextPhotos });
+                            }}
+                            placeholder="Review photo URL or upload image"
+                            csrfToken={csrfToken}
+                          />
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setEditingReview({
+                              ...editingReview,
+                              photos: (editingReview.photos || []).filter((_, i) => i !== pIdx)
+                            })
+                          }
+                          className="p-1.5 rounded-md text-zinc-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:text-rose-400 dark:hover:bg-rose-950/40 cursor-pointer mt-5 transition-colors"
+                          title="Remove Photo"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div className="flex gap-2 justify-end pt-2 border-t border-zinc-200/70 dark:border-zinc-800">
+                <button
+                  type="button"
+                  onClick={() => setEditingReview(null)}
+                  disabled={saving}
+                  className={secondaryBtnCls}
+                >
                   Cancel
                 </button>
-                <button onClick={() => handleSaveReview(editingReview)} className={primaryBtnCls}>
-                  Save Review
+                <button
+                  type="button"
+                  onClick={() => handleSaveReview(editingReview)}
+                  disabled={saving || uploadingReviewPhotos}
+                  className={primaryBtnCls}
+                >
+                  <Save className="w-3.5 h-3.5" />
+                  <span>{saving ? 'Saving...' : 'Save Review'}</span>
                 </button>
               </div>
             </div>
           )}
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            {reviews.map((rev) => (
-              <div
-                key={rev.id}
-                className="bg-zinc-50/70 dark:bg-zinc-900/40 border border-zinc-200/80 dark:border-zinc-800 rounded-lg p-4 space-y-2"
-              >
-                <div className="flex items-center justify-between">
-                  <span className="font-semibold text-zinc-950 dark:text-zinc-100 text-xs">
-                    {rev.author}
-                  </span>
-                  <span className="text-zinc-700 dark:text-zinc-300 text-xs">
-                    {'★'.repeat(rev.rating)}
-                  </span>
+          {reviews.length === 0 ? (
+            <div className="border border-dashed border-zinc-200 dark:border-zinc-800 rounded-lg p-8 text-center space-y-2">
+              <p className="text-xs font-medium text-zinc-700 dark:text-zinc-300">
+                No customer reviews added yet
+              </p>
+              <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                The storefront review section stays hidden until you publish at least one review here.
+              </p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              {reviews.map((rev) => (
+                <div
+                  key={rev.id}
+                  className="bg-zinc-50/70 dark:bg-zinc-900/40 border border-zinc-200/80 dark:border-zinc-800 rounded-lg p-4 space-y-2.5 flex flex-col justify-between"
+                >
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="font-semibold text-zinc-950 dark:text-zinc-100 text-xs truncate">
+                          {rev.author}
+                        </span>
+                        {rev.verified && (
+                          <span className="px-1.5 py-0.5 text-[10px] font-mono rounded bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-900/60 shrink-0">
+                            Verified
+                          </span>
+                        )}
+                      </div>
+                      <span className="text-amber-500 text-xs shrink-0">
+                        {'★'.repeat(Math.max(1, Math.min(5, rev.rating || 5)))}
+                      </span>
+                    </div>
+
+                    {rev.quote && (
+                      <p className="text-zinc-900 dark:text-zinc-200 font-medium text-xs">
+                        &ldquo;{rev.quote}&rdquo;
+                      </p>
+                    )}
+
+                    {rev.content && (
+                      <p className="text-zinc-500 dark:text-zinc-400 text-[11px] leading-relaxed">
+                        {rev.content}
+                      </p>
+                    )}
+
+                    {rev.photos && rev.photos.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5 pt-1">
+                        {rev.photos.map((imgUrl, idx) => (
+                          <div
+                            key={`${imgUrl}-${idx}`}
+                            className="w-12 h-12 rounded-md border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-950 overflow-hidden shrink-0"
+                          >
+                            <img
+                              src={imgUrl}
+                              alt={`Review by ${rev.author} photo ${idx + 1}`}
+                              className="w-full h-full object-cover"
+                            />
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="pt-2 border-t border-zinc-200/70 dark:border-zinc-800 flex items-center justify-between gap-2">
+                    <span className="text-[10px] font-mono text-zinc-400">
+                      Order #{rev.display_order || 0}
+                      {rev.photos?.length ? ` · ${rev.photos.length} photo${rev.photos.length > 1 ? 's' : ''}` : ''}
+                    </span>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setEditingReview({
+                            id: rev.id,
+                            quote: rev.quote || '',
+                            content: rev.content || '',
+                            author: rev.author || '',
+                            rating: rev.rating || 5,
+                            verified: rev.verified !== false,
+                            display_order: rev.display_order || 0,
+                            photos: Array.isArray(rev.photos) ? rev.photos : []
+                          })
+                        }
+                        className="p-1.5 rounded text-zinc-500 hover:text-zinc-950 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:text-white dark:hover:bg-zinc-800 cursor-pointer"
+                        title="Edit"
+                      >
+                        <Edit2 className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteReview(rev.id)}
+                        className="p-1.5 rounded text-zinc-400 hover:text-rose-600 dark:hover:text-rose-400 cursor-pointer"
+                        title="Delete"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
                 </div>
-                <p className="text-zinc-900 dark:text-zinc-200 font-medium text-xs">
-                  &ldquo;{rev.quote}&rdquo;
-                </p>
-                <p className="text-zinc-500 dark:text-zinc-400 text-[11px] leading-relaxed">
-                  {rev.content}
-                </p>
-                <div className="pt-2 border-t border-zinc-200/70 dark:border-zinc-800 flex justify-end gap-1">
-                  <button
-                    onClick={() => setEditingReview(rev)}
-                    className="p-1.5 rounded text-zinc-500 hover:text-zinc-950 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:text-white dark:hover:bg-zinc-800 cursor-pointer"
-                    title="Edit"
-                  >
-                    <Edit2 className="w-3.5 h-3.5" />
-                  </button>
-                  <button
-                    onClick={() => handleDeleteReview(rev.id)}
-                    className="p-1.5 rounded text-zinc-400 hover:text-rose-600 dark:hover:text-rose-400 cursor-pointer"
-                    title="Delete"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
 

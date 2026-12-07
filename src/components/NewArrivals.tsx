@@ -10,6 +10,7 @@ import { decodeDisplayText } from '../utils/checkout';
 
 interface NewArrivalsProps {
   products: FragranceProduct[];
+  homepageData?: any;
   onSelectProduct: (product: FragranceProduct) => void;
   onAddToCart: (product: FragranceProduct, size: string, price: number) => void;
   onNavigateToCollection?: (slug: string) => void;
@@ -32,6 +33,10 @@ const NewArrivalProductCard: React.FC<{
   const bookingSplit = bookable
     ? computeBookingAdvanceSplit(selectedSize.price, BOOKING_ADVANCE_PERCENTAGE)
     : null;
+  const hasSelectableOptions =
+    (product.colorOptions || product.color_options || []).length > 0 ||
+    (product.sizeOptions || product.size_options || []).length > 0 ||
+    (product.sizes || []).length > 1;
 
   const displayName = decodeDisplayText(product.name);
   const displayBrand = decodeDisplayText(product.brand);
@@ -100,21 +105,35 @@ const NewArrivalProductCard: React.FC<{
 
         <button
           type="button"
-          onClick={() => onAddToCart(product, selectedSize.size, selectedSize.price)}
+          onClick={() =>
+            hasSelectableOptions
+              ? onSelectProduct(product)
+              : onAddToCart(product, selectedSize.size, selectedSize.price)
+          }
           className={`btn-f1 w-full py-2 sm:py-2.5 px-3 font-display text-xs sm:text-sm font-bold uppercase tracking-[0.08em] flex items-center justify-center transition-colors cursor-pointer whitespace-nowrap ${
             bookable
               ? 'bg-[#E10600] hover:bg-[#ff1e18] text-white'
               : 'bg-[#08090B] hover:bg-[#E10600] text-white'
           }`}
           aria-label={
-            bookable
+            hasSelectableOptions
+              ? `Select options for ${displayName}`
+              : bookable
               ? `Add Pre-Order ${displayName} to bag`
               : `Add ${displayName} to bag`
           }
         >
           <span className="btn-f1-inner">
             <ShoppingBag className="w-3.5 h-3.5 shrink-0" />
-            <span>{bookable ? 'Book Pre-Order' : 'Add to Bag'}</span>
+            <span>
+              {hasSelectableOptions
+                ? bookable
+                  ? 'Book · Options'
+                  : 'Select Options'
+                : bookable
+                ? 'Book Pre-Order'
+                : 'Add to Bag'}
+            </span>
           </span>
         </button>
       </div>
@@ -127,21 +146,56 @@ const EXPANDED_ROW_COUNT = 15;
 
 export const NewArrivals: React.FC<NewArrivalsProps> = ({
   products,
+  homepageData,
   onSelectProduct,
   onAddToCart,
   onNavigateToCollection,
 }) => {
   const [hasExpandedOnce, setHasExpandedOnce] = useState(false);
 
-  const visibleLimit = hasExpandedOnce ? EXPANDED_ROW_COUNT : INITIAL_ROW_COUNT;
-  const displayedProducts = products.slice(0, visibleLimit);
-  const canShowMore = !hasExpandedOnce && products.length > INITIAL_ROW_COUNT;
+  const sec = homepageData?.sections?.new_arrivals;
+  if (sec && (sec.is_enabled === false || sec.content?.is_enabled === false)) {
+    return null;
+  }
+
+  const content = sec?.content || {};
+  const sectionTitle = decodeDisplayText(sec?.title) || 'New Arrivals';
+  const sectionSubtitle = sec ? decodeDisplayText(sec.subtitle || '') : 'Latest Grid Drops';
+  const ctaText =
+    sec && content.cta_text !== undefined
+      ? decodeDisplayText(content.cta_text)
+      : 'View Full Grid';
+  const ctaSlug = decodeDisplayText(content.cta_slug || '') || 'all';
+  const initialCount = Math.max(
+    1,
+    Math.min(30, Number(content.initial_count) || INITIAL_ROW_COUNT)
+  );
+  const expandedCount = Math.max(initialCount + 10, EXPANDED_ROW_COUNT);
+  const moreButtonText =
+    decodeDisplayText(content.more_button_text || '') || 'Show More Models';
+  const seeAllButtonText =
+    decodeDisplayText(content.see_all_button_text || '') || 'See More Products';
+
+  const assignedIds: string[] = Array.isArray(content.product_ids) ? content.product_ids : [];
+  const sectionProducts = (() => {
+    if (assignedIds.length === 0) return products;
+    const productById = new Map(products.map((p) => [p.id, p]));
+    return assignedIds
+      .map((id) => productById.get(id))
+      .filter((p): p is FragranceProduct => Boolean(p));
+  })();
+
+  const visibleLimit = hasExpandedOnce
+    ? Math.max(expandedCount, sectionProducts.length)
+    : initialCount;
+  const displayedProducts = sectionProducts.slice(0, visibleLimit);
+  const canShowMore = !hasExpandedOnce && sectionProducts.length > initialCount;
 
   const handleSeeAll = () => {
     if (onNavigateToCollection) {
-      onNavigateToCollection('all');
+      onNavigateToCollection(ctaSlug);
     } else {
-      window.location.href = '/collections/all';
+      window.location.href = `/collections/${ctaSlug}`;
     }
   };
 
@@ -154,22 +208,26 @@ export const NewArrivals: React.FC<NewArrivalsProps> = ({
         {/* Section Header */}
         <div className="flex flex-col sm:flex-row sm:items-end justify-between border-b-2 border-[#08090B] pb-4 mb-8 sm:mb-10 gap-3">
           <div>
-            <span className="font-mono text-[11px] tracking-[0.22em] text-[#E10600] uppercase font-semibold block">
-              Latest Grid Drops
-            </span>
+            {sectionSubtitle && (
+              <span className="font-mono text-[11px] tracking-[0.22em] text-[#E10600] uppercase font-semibold block">
+                {sectionSubtitle}
+              </span>
+            )}
             <h2 className="font-display font-black text-3xl sm:text-4xl md:text-5xl tracking-tight text-[#08090B] uppercase leading-none mt-1">
-              New Arrivals
+              {sectionTitle}
             </h2>
           </div>
 
-          <button
-            type="button"
-            onClick={handleSeeAll}
-            className="inline-flex items-center gap-2 text-xs font-mono font-semibold tracking-[0.16em] uppercase text-[#08090B] hover:text-[#E10600] transition-colors cursor-pointer self-start sm:self-auto"
-          >
-            <span>View Full Grid</span>
-            <ArrowRight className="w-3.5 h-3.5" />
-          </button>
+          {ctaText && (
+            <button
+              type="button"
+              onClick={handleSeeAll}
+              className="inline-flex items-center gap-2 text-xs font-mono font-semibold tracking-[0.16em] uppercase text-[#08090B] hover:text-[#E10600] transition-colors cursor-pointer self-start sm:self-auto"
+            >
+              <span>{ctaText}</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          )}
         </div>
 
         {/* Product Grid */}
@@ -190,7 +248,7 @@ export const NewArrivals: React.FC<NewArrivalsProps> = ({
               Paddock Grid Synchronizing
             </p>
             <p className="text-xs text-zinc-500 max-w-md mx-auto">
-              Live Formula 1 toy cars and diecast scale models load directly from the store API. Explore divisions or refresh to check current inventory.
+              Live products load directly from the store API. Explore divisions or refresh to check current inventory.
             </p>
           </div>
         )}
@@ -205,7 +263,7 @@ export const NewArrivals: React.FC<NewArrivalsProps> = ({
                 className="btn-f1 border-2 border-[#08090B] text-[#08090B] hover:bg-[#E10600] hover:border-[#E10600] hover:text-white px-8 py-3 font-display text-base font-bold tracking-[0.08em] uppercase transition-colors duration-200 cursor-pointer"
               >
                 <span className="btn-f1-inner">
-                  <span>Show More Models</span>
+                  <span>{moreButtonText}</span>
                   <ChevronDown className="w-4 h-4" />
                 </span>
               </button>
@@ -216,7 +274,7 @@ export const NewArrivals: React.FC<NewArrivalsProps> = ({
                 className="btn-f1 bg-[#E10600] hover:bg-[#ff1e18] text-white px-8 py-3 font-display text-base font-bold tracking-[0.08em] uppercase transition-colors duration-200 cursor-pointer"
               >
                 <span className="btn-f1-inner">
-                  <span>See More Products</span>
+                  <span>{seeAllButtonText}</span>
                   <ArrowRight className="w-4 h-4" />
                 </span>
               </button>

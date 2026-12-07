@@ -26,6 +26,10 @@ const CustomProductCard: React.FC<{
   const bookingSplit = bookable
     ? computeBookingAdvanceSplit(selectedSize.price, BOOKING_ADVANCE_PERCENTAGE)
     : null;
+  const hasSelectableOptions =
+    (product.colorOptions || product.color_options || []).length > 0 ||
+    (product.sizeOptions || product.size_options || []).length > 0 ||
+    (product.sizes || []).length > 1;
 
   const displayName = decodeDisplayText(product.name);
   const displayBrand = decodeDisplayText(product.brand);
@@ -105,15 +109,29 @@ const CustomProductCard: React.FC<{
 
           <button
             type="button"
-            onClick={() => onAddToCart(product, selectedSize.size, selectedSize.price)}
+            onClick={() =>
+              hasSelectableOptions
+                ? onSelectProduct(product)
+                : onAddToCart(product, selectedSize.size, selectedSize.price)
+            }
             className="btn-f1 bg-[#E10600] hover:bg-[#ff1e18] text-white px-3.5 sm:px-4 py-2 sm:py-2.5 transition-colors cursor-pointer shrink-0 whitespace-nowrap"
-            title={bookable ? `Add Pre-Order (${displayVariant}) to Bag` : `Add ${displayVariant} to Bag`}
-            aria-label={`Add ${displayVariant} ${displayName} to bag`}
+            title={
+              hasSelectableOptions
+                ? `Select options for ${displayName}`
+                : bookable
+                ? `Add Pre-Order (${displayVariant}) to Bag`
+                : `Add ${displayVariant} to Bag`
+            }
+            aria-label={
+              hasSelectableOptions
+                ? `Select options for ${displayName}`
+                : `Add ${displayVariant} ${displayName} to bag`
+            }
           >
             <span className="btn-f1-inner flex items-center gap-1.5">
               <ShoppingBag className="w-4 h-4" />
               <span className="font-display text-xs sm:text-sm font-bold tracking-[0.06em] uppercase">
-                {bookable ? 'Book' : 'Add'}
+                {hasSelectableOptions ? 'Select' : bookable ? 'Book' : 'Add'}
               </span>
             </span>
           </button>
@@ -135,23 +153,39 @@ export const CustomProductSections: React.FC<CustomProductSectionsProps> = ({
 }) => {
   const [expandedSections, setExpandedSections] = useState<Record<string, boolean>>({});
   const sectionKeys = ['custom_section_1', 'custom_section_2', 'custom_section_3', 'custom_section_4'];
+  const productById = new Map(allProducts.map((p) => [p.id, p]));
 
   const activeSections = sectionKeys
     .map((key) => {
       const sec = homepageData?.sections?.[key];
       if (!sec) return null;
 
-      const isEnabled = sec.content?.is_enabled ?? true;
-      if (!isEnabled) return null;
+      if (sec.is_enabled === false || sec.content?.is_enabled === false) return null;
 
-      const productIds: string[] = sec.content?.product_ids || [];
-      const sectionProducts = allProducts.filter((p) => productIds.includes(p.id));
+      const productIds: string[] = Array.isArray(sec.content?.product_ids)
+        ? sec.content.product_ids
+        : [];
+      const sectionProducts = productIds
+        .map((id) => productById.get(id))
+        .filter((p): p is FragranceProduct => Boolean(p));
       if (sectionProducts.length === 0) return null;
+
+      const content = sec.content || {};
+      const initialCount = Math.max(
+        1,
+        Math.min(30, Number(content.initial_count) || INITIAL_ROW_COUNT)
+      );
 
       return {
         key,
         title: decodeDisplayText(sec.title) || 'Featured Grid',
-        subtitle: decodeDisplayText(sec.subtitle) || 'Precision Scale Allocations',
+        subtitle: decodeDisplayText(sec.subtitle || ''),
+        ctaText: decodeDisplayText(content.cta_text || ''),
+        ctaSlug: decodeDisplayText(content.cta_slug || '') || 'all',
+        initialCount,
+        moreButtonText: decodeDisplayText(content.more_button_text || '') || 'Show More Models',
+        seeAllButtonText:
+          decodeDisplayText(content.see_all_button_text || '') || 'See More Products',
         products: sectionProducts,
       };
     })
@@ -159,11 +193,12 @@ export const CustomProductSections: React.FC<CustomProductSectionsProps> = ({
 
   if (activeSections.length === 0) return null;
 
-  const handleSeeAll = () => {
+  const handleSeeAll = (slug = 'all') => {
+    const targetSlug = slug || 'all';
     if (onNavigateToCollection) {
-      onNavigateToCollection('all');
+      onNavigateToCollection(targetSlug);
     } else {
-      window.location.href = '/collections/all';
+      window.location.href = `/collections/${targetSlug}`;
     }
   };
 
@@ -173,9 +208,10 @@ export const CustomProductSections: React.FC<CustomProductSectionsProps> = ({
         if (!sec) return null;
 
         const isExpanded = !!expandedSections[sec.key];
-        const visibleLimit = isExpanded ? EXPANDED_ROW_COUNT : INITIAL_ROW_COUNT;
+        const expandedLimit = Math.max(sec.initialCount + 8, EXPANDED_ROW_COUNT, sec.products.length);
+        const visibleLimit = isExpanded ? expandedLimit : sec.initialCount;
         const displayedProducts = sec.products.slice(0, visibleLimit);
-        const canShowMore = !isExpanded && sec.products.length > INITIAL_ROW_COUNT;
+        const canShowMore = !isExpanded && sec.products.length > sec.initialCount;
 
         return (
           <section key={sec.key} className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8">
@@ -190,6 +226,17 @@ export const CustomProductSections: React.FC<CustomProductSectionsProps> = ({
                   {sec.title}
                 </h2>
               </div>
+
+              {sec.ctaText && (
+                <button
+                  type="button"
+                  onClick={() => handleSeeAll(sec.ctaSlug)}
+                  className="inline-flex items-center gap-2 text-xs font-mono font-semibold tracking-[0.16em] uppercase text-[#08090B] hover:text-[#E10600] transition-colors cursor-pointer self-start sm:self-auto"
+                >
+                  <span>{sec.ctaText}</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              )}
             </div>
 
             <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-x-3.5 gap-y-7 sm:gap-6">
@@ -211,18 +258,18 @@ export const CustomProductSections: React.FC<CustomProductSectionsProps> = ({
                   className="btn-f1 border-2 border-[#08090B] text-[#08090B] hover:bg-[#E10600] hover:border-[#E10600] hover:text-white px-8 py-3 font-display text-base font-bold tracking-[0.08em] uppercase transition-colors cursor-pointer"
                 >
                   <span className="btn-f1-inner">
-                    <span>Show More Models</span>
+                    <span>{sec.moreButtonText}</span>
                     <ChevronDown className="w-4 h-4" />
                   </span>
                 </button>
               ) : (
                 <button
                   type="button"
-                  onClick={handleSeeAll}
+                  onClick={() => handleSeeAll(sec.ctaSlug)}
                   className="btn-f1 bg-[#E10600] hover:bg-[#ff1e18] text-white px-8 py-3 font-display text-base font-bold tracking-[0.08em] uppercase transition-colors cursor-pointer"
                 >
                   <span className="btn-f1-inner">
-                    <span>See More Products</span>
+                    <span>{sec.seeAllButtonText}</span>
                     <ArrowRight className="w-4 h-4" />
                   </span>
                 </button>

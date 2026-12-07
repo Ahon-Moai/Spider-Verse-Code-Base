@@ -83,6 +83,12 @@ class Database {
                 }
 
                 try {
+                    self::$instance->exec("ALTER TABLE reviews ADD COLUMN photos_json TEXT NULL");
+                } catch (\Exception $e) {
+                    // Column already exists
+                }
+
+                try {
                     self::$instance->exec("ALTER TABLE orders ADD COLUMN whatsapp_number VARCHAR(50) NULL");
                 } catch (\Exception $e) {
                     // Column already exists

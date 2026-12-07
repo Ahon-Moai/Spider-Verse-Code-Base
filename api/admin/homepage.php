@@ -15,6 +15,26 @@ $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 $config = require __DIR__ . '/../config/config.php';
 $isSqlite = ($config['db']['driver'] === 'sqlite');
 
+function normalizeReviewPhotos($raw): array {
+    if (is_string($raw)) {
+        $decoded = json_decode($raw, true);
+        $raw = is_array($decoded) ? $decoded : [];
+    }
+    if (!is_array($raw)) return [];
+    $result = [];
+    $seen = [];
+    foreach ($raw as $entry) {
+        $url = is_string($entry)
+            ? trim($entry)
+            : (is_array($entry) ? trim((string)($entry['url'] ?? $entry['image'] ?? '')) : '');
+        $url = sanitizeString($url) ?? '';
+        if ($url === '' || isset($seen[$url])) continue;
+        $seen[$url] = true;
+        $result[] = $url;
+    }
+    return $result;
+}
+
 if ($method === 'GET') {
     $stmt = $db->query("SELECT * FROM homepage_sections ORDER BY display_order ASC");
     $sectionsRaw = $stmt->fetchAll();
@@ -26,7 +46,19 @@ if ($method === 'GET') {
     }
 
     $faqs = $db->query("SELECT id, question, answer, display_order FROM faqs ORDER BY display_order ASC")->fetchAll();
-    $reviews = $db->query("SELECT id, quote, content, author, rating, verified, display_order FROM reviews ORDER BY display_order ASC")->fetchAll();
+    $reviewsRaw = $db->query("SELECT id, quote, content, author, rating, verified, display_order, photos_json FROM reviews ORDER BY display_order ASC, id ASC")->fetchAll();
+    $reviews = array_map(function($r) {
+        return [
+            'id' => $r['id'],
+            'quote' => $r['quote'] ?? '',
+            'content' => $r['content'] ?? '',
+            'author' => $r['author'] ?? '',
+            'rating' => max(1, min(5, (int)($r['rating'] ?? 5))),
+            'verified' => !empty($r['verified']),
+            'display_order' => (int)($r['display_order'] ?? 0),
+            'photos' => normalizeReviewPhotos($r['photos_json'] ?? '[]'),
+        ];
+    }, $reviewsRaw);
     $articles = $db->query("SELECT id, title, date, publisher, description, image, display_order FROM journal_articles ORDER BY display_order ASC")->fetchAll();
     $socialCards = $db->query("SELECT id, handle, image, likes, comments, tag, display_order FROM social_cards ORDER BY display_order ASC")->fetchAll();
 
@@ -39,6 +71,7 @@ if ($method === 'GET') {
     ], 200);
 
 } elseif ($method === 'PUT' || $method === 'POST') {
+    verifyCsrfToken();
     $input = getJsonInput();
     $type = $input['type'] ?? $input['entity'] ?? 'section';
 
@@ -58,20 +91,55 @@ if ($method === 'GET') {
         jsonResponse(null, 200, "FAQ saved successfully");
 
     } elseif ($type === 'review') {
-        $id = sanitizeString($input['id'] ?? 'rev-' . time());
-        $quote = sanitizeString($input['quote'] ?? '');
-        $content = sanitizeString($input['content'] ?? '');
-        $author = sanitizeString($input['author'] ?? '');
-        $rating = (int)($input['rating'] ?? 5);
+        $id = sanitizeString($input['id'] ?? ('rev-' . time()));
+        if (!$id) {
+            $id = 'rev-' . time();
+        }
+        $quote = sanitizeString($input['quote'] ?? '') ?? '';
+        $content = sanitizeString($input['content'] ?? '') ?? '';
+        $author = sanitizeString($input['author'] ?? '') ?? '';
+        $rating = max(1, min(5, (int)($input['rating'] ?? 5)));
+        $rawVerified = array_key_exists('verified', $input) ? $input['verified'] : true;
+        $verified = (!empty($rawVerified) && $rawVerified !== 'false' && $rawVerified !== '0') ? 1 : 0;
+        $displayOrder = array_key_exists('display_order', $input) && $input['display_order'] !== ''
+            ? (int)$input['display_order']
+            : (int)$db->query("SELECT COALESCE(MAX(display_order), 0) + 1 FROM reviews")->fetchColumn();
+        $photos = normalizeReviewPhotos($input['photos'] ?? $input['images'] ?? $input['photos_json'] ?? []);
+        $photosJson = json_encode($photos, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+
+        if ($author === '') {
+            jsonError('Reviewer author name is required', 400);
+        }
+        if ($content === '' && $quote === '') {
+            jsonError('Please provide review text or a quote headline', 400);
+        }
 
         if ($isSqlite) {
-            $stmt = $db->prepare("INSERT INTO reviews (id, quote, content, author, rating, is_published) VALUES (:id, :q, :c, :a, :r, 1) ON CONFLICT(id) DO UPDATE SET quote=excluded.quote, content=excluded.content, author=excluded.author, rating=excluded.rating, is_published=1");
-            $stmt->execute([':id' => $id, ':q' => $quote, ':c' => $content, ':a' => $author, ':r' => $rating]);
+            $stmt = $db->prepare("INSERT INTO reviews (id, quote, content, author, rating, verified, photos_json, display_order, is_published) VALUES (:id, :q, :c, :a, :r, :v, :p, :ord, 1) ON CONFLICT(id) DO UPDATE SET quote=excluded.quote, content=excluded.content, author=excluded.author, rating=excluded.rating, verified=excluded.verified, photos_json=excluded.photos_json, display_order=excluded.display_order, is_published=1");
+            $stmt->execute([
+                ':id' => $id,
+                ':q' => $quote,
+                ':c' => $content,
+                ':a' => $author,
+                ':r' => $rating,
+                ':v' => $verified,
+                ':p' => $photosJson,
+                ':ord' => $displayOrder
+            ]);
         } else {
-            $stmt = $db->prepare("INSERT INTO reviews (id, quote, content, author, rating, is_published) VALUES (?, ?, ?, ?, ?, 1) ON DUPLICATE KEY UPDATE quote=VALUES(quote), content=VALUES(content), author=VALUES(author), rating=VALUES(rating), is_published=1");
-            $stmt->execute([$id, $quote, $content, $author, $rating]);
+            $stmt = $db->prepare("INSERT INTO reviews (id, quote, content, author, rating, verified, photos_json, display_order, is_published) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1) ON DUPLICATE KEY UPDATE quote=VALUES(quote), content=VALUES(content), author=VALUES(author), rating=VALUES(rating), verified=VALUES(verified), photos_json=VALUES(photos_json), display_order=VALUES(display_order), is_published=1");
+            $stmt->execute([$id, $quote, $content, $author, $rating, $verified, $photosJson, $displayOrder]);
         }
-        jsonResponse(null, 200, "Review saved successfully");
+        jsonResponse([
+            'id' => $id,
+            'quote' => $quote,
+            'content' => $content,
+            'author' => $author,
+            'rating' => $rating,
+            'verified' => (bool)$verified,
+            'display_order' => $displayOrder,
+            'photos' => $photos
+        ], 200, "Review saved successfully");
 
     } elseif ($type === 'article') {
         $id = sanitizeString($input['id'] ?? 'art-' . time());
@@ -125,6 +193,7 @@ if ($method === 'GET') {
     }
 
 } elseif ($method === 'DELETE') {
+    verifyCsrfToken();
     $input = getJsonInput();
     $id = sanitizeString($_GET['id'] ?? $input['id'] ?? null);
     $type = sanitizeString($_GET['type'] ?? $input['type'] ?? null);

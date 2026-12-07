@@ -1228,11 +1228,22 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
                           )}
                         </div>
                         <p className="font-mono text-[11px] text-zinc-500 mt-0.5 tabular-nums">
-                          {decodeDisplayText(item.selectedSize)}
-                          {item.selectedColor ? ` · Color: ${decodeDisplayText(item.selectedColor)}` : ''}
-                          {item.chosenSize ? ` · Size: ${decodeDisplayText(item.chosenSize)}` : ''}
-                          {' '}· Qty {item.quantity} × {currencySymbol}{' '}
-                          {unitPrice.toLocaleString()}
+                          {[
+                            item.selectedSize &&
+                            (item.selectedSize.toLowerCase() !== 'standard' ||
+                              (!item.selectedColor && !item.chosenSize))
+                              ? decodeDisplayText(item.selectedSize)
+                              : '',
+                            item.selectedColor
+                              ? `Color: ${decodeDisplayText(item.selectedColor)}`
+                              : '',
+                            item.chosenSize
+                              ? `Size: ${decodeDisplayText(item.chosenSize)}`
+                              : '',
+                            `Qty ${item.quantity} × ${currencySymbol} ${unitPrice.toLocaleString()}`,
+                          ]
+                            .filter(Boolean)
+                            .join(' · ')}
                         </p>
                       </div>
 
@@ -1444,7 +1455,17 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
             ? {
                 productName: decodeDisplayText(items[0].product.name),
                 brand: decodeDisplayText(items[0].product.brand),
-                variantSize: decodeDisplayText(items[0].selectedSize),
+                variantSize: [
+                  items[0].selectedSize &&
+                  (items[0].selectedSize.toLowerCase() !== 'standard' ||
+                    (!items[0].selectedColor && !items[0].chosenSize))
+                    ? decodeDisplayText(items[0].selectedSize)
+                    : '',
+                  items[0].selectedColor ? decodeDisplayText(items[0].selectedColor) : '',
+                  items[0].chosenSize ? `Size ${decodeDisplayText(items[0].chosenSize)}` : '',
+                ]
+                  .filter(Boolean)
+                  .join(' · ') || decodeDisplayText(items[0].selectedSize),
                 unitPrice: quote?.items?.[0]?.unit_price ?? items[0].price,
                 quantity: items[0].quantity,
               }

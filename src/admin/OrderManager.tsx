@@ -1122,7 +1122,10 @@ export const OrderManager: React.FC<OrderManagerProps> = ({ csrfToken }) => {
                             {it.brand_name} — {it.product_name}
                           </p>
                           <p className="text-[11px] text-zinc-500 dark:text-zinc-400 font-mono tabular-nums mt-0.5">
-                            {it.selected_size} × {it.quantity}
+                            {it.selected_size.toLowerCase() === 'standard' &&
+                            (it.selected_color || it.chosen_size)
+                              ? `Qty ${it.quantity}`
+                              : `${it.selected_size} × ${it.quantity}`}
                           </p>
                           {(it.selected_color || it.chosen_size) && (
                             <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
@@ -1289,7 +1292,10 @@ export const OrderManager: React.FC<OrderManagerProps> = ({ csrfToken }) => {
                         {it.brand_name} — {it.product_name}
                       </td>
                       <td className="py-2.5 text-center text-zinc-600">
-                        <span>{it.selected_size}</span>
+                        {(it.selected_size.toLowerCase() !== 'standard' ||
+                          (!it.selected_color && !it.chosen_size)) && (
+                          <span>{it.selected_size}</span>
+                        )}
                         {(it.selected_color || it.chosen_size) && (
                           <div className="mt-1 flex flex-wrap items-center justify-center gap-1 text-[10px] text-zinc-700">
                             {it.selected_color && (

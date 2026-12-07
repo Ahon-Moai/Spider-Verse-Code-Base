@@ -425,13 +425,15 @@ export default function App() {
     if (reachedCap && maxStock !== null) {
       showToast(`Maximum available stock (${maxStock}) reached for ${decodeDisplayText(product.name)}`);
     } else {
+      const showSizeLabel =
+        size && (size.toLowerCase() !== 'standard' || (!selectedColor && !chosenSize));
       const detailParts = [
-        decodeDisplayText(size),
+        showSizeLabel ? decodeDisplayText(size) : '',
         selectedColor ? decodeDisplayText(selectedColor) : '',
         chosenSize ? `Size ${decodeDisplayText(chosenSize)}` : '',
       ].filter(Boolean);
       showToast(
-        `Added ${detailParts.join(' · ')} ${decodeDisplayText(product.brand)} — ${decodeDisplayText(product.name)} to bag`
+        `Added ${detailParts.length > 0 ? `${detailParts.join(' · ')} ` : ''}${decodeDisplayText(product.brand)} — ${decodeDisplayText(product.name)} to bag`
       );
     }
   };
@@ -690,6 +692,7 @@ export default function App() {
 
             <NewArrivals
               products={products}
+              homepageData={homepageData}
               onSelectProduct={(p) => navigateToProduct(p)}
               onAddToCart={(p, size, price) => handleAddToCart(p, size, price, 1)}
               onNavigateToCollection={navigateToCollection}

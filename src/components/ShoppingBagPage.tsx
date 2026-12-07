@@ -361,26 +361,31 @@ export const ShoppingBagPage: React.FC<ShoppingBagPageProps> = ({
                               {decodeDisplayText(item.product.name)}
                             </a>
                             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-1.5 text-xs text-zinc-600 font-mono">
-                              <span>
-                                Variant: <strong className="text-[#08090B]">{decodeDisplayText(item.selectedSize)}</strong>
-                              </span>
+                              {(item.selectedSize.toLowerCase() !== 'standard' ||
+                                (!item.selectedColor && !item.chosenSize)) && (
+                                <>
+                                  <span>
+                                    Variant: <strong className="text-[#08090B]">{decodeDisplayText(item.selectedSize)}</strong>
+                                  </span>
+                                  <span aria-hidden="true">·</span>
+                                </>
+                              )}
                               {item.selectedColor && (
                                 <>
-                                  <span aria-hidden="true">·</span>
                                   <span>
                                     Color: <strong className="text-[#08090B]">{decodeDisplayText(item.selectedColor)}</strong>
                                   </span>
+                                  <span aria-hidden="true">·</span>
                                 </>
                               )}
                               {item.chosenSize && (
                                 <>
-                                  <span aria-hidden="true">·</span>
                                   <span>
                                     Size: <strong className="text-[#08090B]">{decodeDisplayText(item.chosenSize)}</strong>
                                   </span>
+                                  <span aria-hidden="true">·</span>
                                 </>
                               )}
-                              <span aria-hidden="true">·</span>
                               <span className="tabular-nums">
                                 Unit: {currencySymbol} {unitPrice.toLocaleString()}
                               </span>

@@ -211,7 +211,7 @@ if ($method === 'GET') {
         if (!empty($variants) && is_array($variants)) {
             $vStmt = $db->prepare("INSERT INTO product_variants (id, product_id, size, price, cost_price, sku, stock_qty, image) VALUES (?, ?, ?, ?, ?, ?, ?, ?)");
             foreach ($variants as $idx => $v) {
-                $vSize = sanitizeString($v['size'] ?? '5ml');
+                $vSize = sanitizeString($v['size'] ?? 'Standard');
                 $vPrice = (float)($v['price'] ?? $startingPrice);
                 $vCost = (float)($v['cost_price'] ?? 0.00);
                 $vSku = sanitizeString($v['sku'] ?? ($id . '-' . $vSize));
@@ -395,7 +395,7 @@ if ($method === 'GET') {
             if (!empty($variants)) {
                 $vStmt = $db->prepare("INSERT INTO product_variants (id, product_id, size, price, cost_price, sku, stock_qty, image) VALUES (?, ?, ?, ?, ?, ?, ?, ?)");
                 foreach ($variants as $idx => $v) {
-                    $vSize = sanitizeString($v['size'] ?? '5ml');
+                    $vSize = sanitizeString($v['size'] ?? 'Standard');
                     $vPrice = (float)($v['price'] ?? $startingPrice);
                     $vCost = (float)($v['cost_price'] ?? 0.00);
                     $vSku = sanitizeString($v['sku'] ?? ($id . '-' . $vSize));
